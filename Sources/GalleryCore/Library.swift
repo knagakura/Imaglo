@@ -1,0 +1,81 @@
+import Foundation
+import UniformTypeIdentifiers
+
+public struct ChatRow: Identifiable, Sendable {
+    public let id: URL
+    public let images: [URL]
+}
+
+public actor Library {
+    public nonisolated let generatedRoot: URL
+
+    public init(generatedRoot: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".codex/generated_images", isDirectory: true)) {
+        self.generatedRoot = generatedRoot.standardizedFileURL
+    }
+
+    public nonisolated func supportsChats(in folder: URL?) -> Bool {
+        folder?.standardizedFileURL.path == generatedRoot.path
+    }
+
+    public func snapshot(in folder: URL) throws -> (files: [URL], rows: [ChatRow]) {
+        let direct = try images(in: folder)
+        let groups = try chats(in: folder, direct: direct)
+        let all = supportsChats(in: folder) ? groups.flatMap(\.images) : direct
+        var dates = [URL: Date]()
+        for url in all {
+            try Task.checkCancellation()
+            let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+            dates[url] = values?.creationDate ?? values?.contentModificationDate ?? .distantPast
+        }
+        let sorted = all.sorted { a, b in
+            let left = dates[a] ?? .distantPast
+            let right = dates[b] ?? .distantPast
+            return left == right ? a.path.localizedStandardCompare(b.path) == .orderedAscending : left > right
+        }
+        try Task.checkCancellation()
+        guard supportsChats(in: folder) else { return (sorted, []) }
+        // The first occurrence of each chat is its newest image.
+        var order = [URL]()
+        var buckets = [URL: [URL]]()
+        for url in sorted {
+            let parent = url.deletingLastPathComponent()
+            if buckets[parent] == nil { order.append(parent) }
+            buckets[parent, default: []].append(url)
+        }
+        return (sorted, order.map { ChatRow(id: $0, images: buckets[$0] ?? []) })
+    }
+
+    public func images(in folder: URL) throws -> [URL] {
+        try Task.checkCancellation()
+        let files = try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .creationDateKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles])
+        return try files.filter { url in
+            try Task.checkCancellation()
+            guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
+            else { return false }
+            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    public func chats(in folder: URL, direct: [URL]) throws -> [ChatRow] {
+        try Task.checkCancellation()
+        guard supportsChats(in: folder) else { return [] }
+        var rows = direct.isEmpty ? [] : [ChatRow(id: folder, images: direct)]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+        let children = try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        let directories = try children.filter { child in
+            try Task.checkCancellation()
+            let info = try child.resourceValues(forKeys: keys)
+            return info.isDirectory == true && info.isSymbolicLink != true && info.isPackage != true
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        for child in directories {
+            let files = try images(in: child)
+            if !files.isEmpty { rows.append(ChatRow(id: child, images: files)) }
+        }
+        try Task.checkCancellation()
+        return rows
+    }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Imaglo</string>
+    <key>CFBundleExecutable</key><string>Imaglo</string>
+    <key>CFBundleIdentifier</key><string>local.imaglo.viewer</string>
+    <key>CFBundleIconFile</key><string>Tuna.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+</dict>
+</plist>
