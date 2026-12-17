@@ -54,7 +54,7 @@ select{max-width:100%;padding:5px 8px}
 [data-v="2"]{--tone:#275bc5;--pale:#e9f0ff}
 [data-v="3"]{--tone:#7451bc;--pale:#f2ecff}
 [data-v="4"]{--tone:#606779;--pale:#edeff2}
-[data-v="5"]{--tone:#a8510c;--pale:#fff0db}
+[data-v="5"]{--tone:#a8510c;--pale:#fff0db}[data-v="6"]{--tone:#a33169;--pale:#ffecf5}
 #statuses button.active[data-v]{background:var(--pale);color:var(--tone)}
 #results{font-size:12px;color:var(--soft);padding-top:16px}
 .category{margin-top:18px;background:#f6f7fa;padding:10px 14px;border-radius:6px;display:flex;align-items:center;gap:9px}
@@ -88,16 +88,16 @@ dialog p{margin:12px 0}
 dialog button{width:100%;margin:3px 0}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border-radius:7px;background:#252438;color:white;font-size:13px;padding:10px 17px;z-index:4;max-width:90vw}
 #category,#mobile,#mini{display:none}
-@media(max-width:1180px){main{padding:0 20px 75px}article{grid-template-columns:1fr auto;gap:10px}.votes{grid-row:2;grid-column:1/-1}.note{align-self:start}.votes button{min-width:75px;display:flex;flex-wrap:wrap;gap:4px}}
+@media(max-width:1260px){main{padding:0 20px 75px}article{grid-template-columns:1fr auto;gap:10px}.votes{grid-row:2;grid-column:1/-1}.note{align-self:start}.votes button{min-width:75px;display:flex;flex-wrap:wrap;gap:4px}}
 @media(max-width:850px){aside{display:none}main{margin:0;padding:0 15px 80px}#category,#mobile,#mini{display:block}header{padding:16px 0 5px}h1{font-size:19px}#mini{font-size:12px;color:var(--accent);font-weight:650}#mobile{font-size:12px;color:var(--soft)}#filters>*{flex:1}#tools{padding-bottom:8px}.votes button{min-width:0;flex:1;padding:5px 2px;display:grid;gap:0}.votes b{font-size:11px}.votes small{font-size:10px}.search{min-width:100%}article{padding:14px 2px}.meta{font-size:11px}select{min-width:0;font-size:12px}.actions .plain span{display:none}}
-@media(max-width:520px){.actions{gap:3px}.actions button{padding:7px}.actions .primary{font-size:12px}.actions .primary svg{display:none}#category{flex:1.5}.search input{font-size:16px}#filters{gap:5px}.meta{gap:6px}#statuses{gap:2px}}
+@media(max-width:1160px){#statuses{flex-wrap:wrap}#statuses button{padding:4px 6px;font-size:12px}}@media(max-width:1020px){.votes{display:grid;grid-template-columns:repeat(3,1fr)}}@media(max-width:520px){.actions{gap:3px}.actions button{padding:7px}.actions .primary{font-size:12px}.actions .primary svg{display:none}#category{flex:1.5}.search input{font-size:16px}#filters{gap:5px}.meta{gap:6px}#statuses{gap:2px}}
 </style>
 <aside>
 <div class="brand flex"><i data-icon="Layers"></i>Imaglo</div>
 <section class="progress">
 <div class="flex"><strong id="done"></strong><small class="grow" id="total"></small><b id="percent"></b></div>
 <div class="track" id="track"></div>
-<div class="flex muted"><span class="grow">レビュー進捗</span><span id="left"></span></div>
+<div class="flex muted"><span class="grow">回答の進み具合</span><span id="left"></span></div>
 </section>
 <nav id="all"></nav><h3>カテゴリ</h3><nav id="nav"></nav>
 <div id="save" role="status"></div>
@@ -117,8 +117,8 @@ dialog button{width:100%;margin:3px 0}
 <div id="filters">
 <label class="search"><i data-icon="Search"></i><input type="search" id="query" aria-label="検索" placeholder="機能名・ID・メモを検索"></label>
 <select id="category" aria-label="カテゴリ"></select>
-<select id="source" aria-label="出典"><option value="">すべての出典</option><option value="0">旧コード</option><option value="1">要望・検討案</option><option value="2">新規提案</option></select>
-<button id="notes" class="plain" aria-pressed="false" title="メモありのみ" aria-label="メモありのみ"><i data-icon="NotebookPen"></i></button>
+<select id="source" aria-label="出典"><option value="">すべての出典</option><option value="0">旧アプリ</option><option value="1">要望・検討案</option><option value="2">新規提案</option></select>
+<button id="notes" class="plain" aria-pressed="false" title="メモがある項目だけを表示" aria-label="メモがある項目だけを表示"><i data-icon="NotebookPen"></i></button>
 </div>
 </section>
 <div id="results" aria-live="polite"></div>
@@ -173,199 +173,199 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 const glyphs={"Layers":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"Upload":[["path",{"d":"M12 3v12"}],["path",{"d":"m17 8-5-5-5 5"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}]],"Undo2":[["path",{"d":"M9 14 4 9l5-5"}],["path",{"d":"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"}]],"ArrowUpRight":[["path",{"d":"M7 7h10v10"}],["path",{"d":"M7 17 17 7"}]],"ChevronDown":[["path",{"d":"m6 9 6 6 6-6"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"NotebookPen":[["path",{"d":"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"}],["path",{"d":"M2 6h4"}],["path",{"d":"M2 10h4"}],["path",{"d":"M2 14h4"}],["path",{"d":"M2 18h4"}],["path",{"d":"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"}]],"ListFilter":[["path",{"d":"M2 5h20"}],["path",{"d":"M6 12h12"}],["path",{"d":"M9 19h6"}]],"ScanFace":[["path",{"d":"M3 7V5a2 2 0 0 1 2-2h2"}],["path",{"d":"M17 3h2a2 2 0 0 1 2 2v2"}],["path",{"d":"M21 17v2a2 2 0 0 1-2 2h-2"}],["path",{"d":"M7 21H5a2 2 0 0 1-2-2v-2"}],["path",{"d":"M8 14s1.5 2 4 2 4-2 4-2"}],["path",{"d":"M9 9h.01"}],["path",{"d":"M15 9h.01"}]],"Images":[["path",{"d":"m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"}],["path",{"d":"M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"}],["circle",{"cx":"13","cy":"7","r":"1","fill":"currentColor"}],["rect",{"x":"8","y":"2","width":"14","height":"14","rx":"2"}]],"FolderOpen":[["path",{"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}]],"GalleryHorizontalEnd":[["path",{"d":"M2 7v10"}],["path",{"d":"M6 5v14"}],["rect",{"width":"12","height":"18","x":"10","y":"3","rx":"2"}]],"Move":[["path",{"d":"M12 2v20"}],["path",{"d":"m15 19-3 3-3-3"}],["path",{"d":"m19 9 3 3-3 3"}],["path",{"d":"M2 12h20"}],["path",{"d":"m5 9-3 3 3 3"}],["path",{"d":"m9 5 3-3 3 3"}]],"Image":[["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2","ry":"2"}],["circle",{"cx":"9","cy":"9","r":"2"}],["path",{"d":"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"}]],"Heart":[["path",{"d":"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"}]],"FolderTree":[["path",{"d":"M20 10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2.5a1 1 0 0 1-.8-.4l-.9-1.2A1 1 0 0 0 15 3h-2a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"}],["path",{"d":"M20 21a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1h-2.9a1 1 0 0 1-.88-.55l-.42-.85a1 1 0 0 0-.92-.6H13a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1Z"}],["path",{"d":"M3 5a2 2 0 0 0 2 2h3"}],["path",{"d":"M3 3v13a2 2 0 0 0 2 2h3"}]],"ListFilterPlus":[["path",{"d":"M12 5H2"}],["path",{"d":"M6 12h12"}],["path",{"d":"M9 19h6"}],["path",{"d":"M16 5h6"}],["path",{"d":"M19 8V2"}]],"Files":[["path",{"d":"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"}],["path",{"d":"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"}],["path",{"d":"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Clapperboard":[["path",{"d":"m12.296 3.464 3.02 3.956"}],["path",{"d":"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"}],["path",{"d":"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"}],["path",{"d":"m6.18 5.276 3.1 3.899"}]],"MousePointer2":[["path",{"d":"M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"}]],"Sparkles":[["path",{"d":"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"}],["path",{"d":"M20 2v4"}],["path",{"d":"M22 4h-4"}],["circle",{"cx":"4","cy":"20","r":"2"}]],"LayoutGrid":[["rect",{"width":"7","height":"7","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"14","rx":"1"}],["rect",{"width":"7","height":"7","x":"3","y":"14","rx":"1"}]],"SlidersHorizontal":[["path",{"d":"M10 5H3"}],["path",{"d":"M12 19H3"}],["path",{"d":"M14 3v4"}],["path",{"d":"M16 17v4"}],["path",{"d":"M21 12h-9"}],["path",{"d":"M21 19h-5"}],["path",{"d":"M21 5h-7"}],["path",{"d":"M8 10v4"}],["path",{"d":"M8 12H3"}]],"CircleHelp":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]],"Bookmark":[["path",{"d":"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"}]],"ArrowDown":[["path",{"d":"M12 5v14"}],["path",{"d":"m19 12-7 7-7-7"}]],"CircleCheck":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]]}
-const categories=[{"id":"GAL","name":"画像の並べ方","icon":"LayoutGrid"},{"id":"DND","name":"並べ替えと移動","icon":"Move"},{"id":"VIEW","name":"選択と拡大","icon":"Image"},{"id":"SRC","name":"場所とライブラリ","icon":"FolderOpen"},{"id":"GEN","name":"生成画像と添付","icon":"GalleryHorizontalEnd"},{"id":"ORG","name":"お気に入りと整理","icon":"Heart"},{"id":"FLD","name":"フォルダと人物","icon":"FolderTree"},{"id":"FIND","name":"検索と順序","icon":"ListFilter"},{"id":"OUT","name":"コピーと外部連携","icon":"Files"},{"id":"DUP","name":"重複の確認","icon":"Copy"},{"id":"MOV","name":"GIF・動画・切り抜き","icon":"Clapperboard"},{"id":"UX","name":"使い心地と安心","icon":"MousePointer2"},{"id":"IDEA","name":"再発見と新しい体験","icon":"Sparkles"}]
+const categories=[{"id":"GAL","name":"画像の並べ方","icon":"LayoutGrid"},{"id":"DND","name":"並べ替えと移動","icon":"Move"},{"id":"VIEW","name":"選択と拡大","icon":"Image"},{"id":"SRC","name":"フォルダと一覧","icon":"FolderOpen"},{"id":"GEN","name":"生成画像と添付","icon":"GalleryHorizontalEnd"},{"id":"ORG","name":"お気に入りと整理","icon":"Heart"},{"id":"FLD","name":"フォルダと人物","icon":"FolderTree"},{"id":"FIND","name":"検索と順序","icon":"ListFilter"},{"id":"OUT","name":"コピーと外部連携","icon":"Files"},{"id":"DUP","name":"重複画像","icon":"Copy"},{"id":"MOV","name":"GIF・動画・切り抜き","icon":"Clapperboard"},{"id":"UX","name":"使い心地と安心","icon":"MousePointer2"},{"id":"IDEA","name":"再発見と新しい体験","icon":"Sparkles"}]
 const items=[
-{"id":"GAL-001","cat":"GAL","title":"元の縦横比で段組み","desc":"列の高さが短いところから詰め、縦長も横長も切らずに表示する。","src":0,"ref":"MyVisualArchiveApp.swift:2366"},
-{"id":"GAL-002","cat":"GAL","title":"正方形グリッド","desc":"すべての画像の高さと幅を揃えて一覧性を優先する。","src":0,"ref":"MyVisualArchiveApp.swift:2635"},
-{"id":"GAL-003","cat":"GAL","title":"顔を中心に切り抜く","desc":"正方形で顔が見切れにくい位置を選ぶ。元画像は変えない。","src":0,"ref":"MyVisualArchiveApp.swift:2635"},
-{"id":"GAL-004","cat":"GAL","title":"複数人が入る構図を優先","desc":"全員が収まらないときだけ、一番大きな顔を基準にする。","src":1},
-{"id":"GAL-005","cat":"GAL","title":"画像サイズを5段階で変更","desc":"小さく多数を見渡す場合と、一枚ずつ大きく見る場合に対応する。","src":0,"ref":"MyVisualArchiveApp.swift:2482"},
-{"id":"GAL-006","cat":"GAL","title":"表示切替を常に上部に置く","desc":"段組みとグリッドを設定画面に入らず切り替える。","src":0,"ref":"MyVisualArchiveApp.swift:3145"},
-{"id":"GAL-007","cat":"GAL","title":"表示方法を次回も維持","desc":"サイズや段組みの選択をアプリ終了後も引き継ぐ。","src":0,"ref":"MyVisualArchiveApp.swift:3000"},
-{"id":"GAL-008","cat":"GAL","title":"連続ピンチで一覧を拡大","desc":"5段階とは別に、指の動きに追従させる。以前取り下げた案。","src":1},
-{"id":"GAL-009","cat":"GAL","title":"画像の読込中も配置を固定","desc":"比率の確定による位置の飛びを避ける。","src":1},
-{"id":"GAL-010","cat":"GAL","title":"狭い窓でも一段のツールバー","desc":"場所名を短くし、低頻度の操作からメニューに移す。","src":1},
-{"id":"GAL-011","cat":"GAL","title":"画像の外に枚数を常設しない","desc":"一覧上部の内訳や総数を省き、画像の面積を確保する。","src":1},
-{"id":"GAL-012","cat":"GAL","title":"余白の密度を選ぶ","desc":"画像サイズとは別に、隙間を狭くしたコンタクトシート表示を選べる。","src":2},
-{"id":"DND-001","cat":"DND","title":"ドラッグで前後に挿入","desc":"二枚を交換するのではなく、好きな位置に一枚を差し込む。","src":0,"ref":"MyVisualArchiveApp.swift:2272"},
-{"id":"DND-002","cat":"DND","title":"複数枚をまとめて移動","desc":"選択した順ではなく、一覧での相対順を保って挿入する。","src":1},
-{"id":"DND-003","cat":"DND","title":"左右半分で挿入先を決める","desc":"細い線を狙わず画像の左側なら前、右側なら後ろに置く。","src":0,"ref":"MyVisualArchiveApp.swift:2324"},
-{"id":"DND-004","cat":"DND","title":"余白へのドロップ","desc":"画像と画像の間や最終行の空白でも近くの位置を選べる。","src":1},
-{"id":"DND-005","cat":"DND","title":"画面端で自動スクロール","desc":"つかんだまま画面にない場所まで移動する。","src":1},
-{"id":"DND-006","cat":"DND","title":"周囲がなめらかに場所を譲る","desc":"確定前にどこへ入るかを画像の動きで示す。","src":1},
-{"id":"DND-007","cat":"DND","title":"並べ替えでリロードしない","desc":"確定後の点滅、再読込、先頭への移動を防ぎ、選択を維持する。","src":1},
-{"id":"DND-008","cat":"DND","title":"手動の順番を保存","desc":"アプリを開き直しても並びを復元する。","src":0,"ref":"MyVisualArchiveApp.swift:147"},
-{"id":"DND-009","cat":"DND","title":"一覧ごとに別の手動順","desc":"お気に入り、通常一覧、フォルダ、チャットの順序を混ぜない。","src":0,"ref":"MyVisualArchiveApp.swift:134"},
-{"id":"DND-010","cat":"DND","title":"手動順の先頭に新着を追加","desc":"並べた画像の間には割り込まず、新着だけを上に置く。","src":1},
-{"id":"DND-011","cat":"DND","title":"移動を取り消す・やり直す","desc":"⌘Zと⇧⌘Zで順序を戻す。後から増えた画像は消さない。","src":1},
-{"id":"DND-012","cat":"DND","title":"Escでドラッグだけを中断","desc":"ドロップ前なら移動を保存せず、選んでいた画像は残す。","src":1},
-{"id":"DND-013","cat":"DND","title":"先頭へ・末尾へ移動","desc":"長距離をドラッグしなくてもメニューから一気に動かす。","src":1},
-{"id":"DND-014","cat":"DND","title":"連続した並べ替えを保持","desc":"先の保存中に次のドロップをしても最後の順を失わない。","src":1},
-{"id":"DND-015","cat":"DND","title":"二次元の配置を固定","desc":"並び順だけでなく座標を保存する自由配置ボード。段組みとは別の案。","src":2},
-{"id":"VIEW-001","cat":"VIEW","title":"クリックで選択だけ行う","desc":"一枚を開かずに整理を始められる。開く操作とは分ける。","src":1},
-{"id":"VIEW-002","cat":"VIEW","title":"⌘クリックで個別選択","desc":"離れた画像を任意の組み合わせで選ぶ。","src":1},
-{"id":"VIEW-003","cat":"VIEW","title":"Shiftで範囲選択","desc":"一枚目から最後の画像までまとめて選ぶ。","src":1},
-{"id":"VIEW-004","cat":"VIEW","title":"表示対象を全選択","desc":"⌘Aで今の範囲を選ぶ。検索で隠れたものは含めない。","src":1},
-{"id":"VIEW-005","cat":"VIEW","title":"Escで選択をすべて解除","desc":"一枚でも複数でも一度で解除し、窓や位置は変えない。","src":1},
-{"id":"VIEW-006","cat":"VIEW","title":"アプリ内で大きく見る","desc":"別アプリへ移らず画像の全体を表示する。","src":0,"ref":"MyVisualArchiveApp.swift:3720"},
-{"id":"VIEW-007","cat":"VIEW","title":"Spaceで素早くプレビュー","desc":"選んだ一枚を開き、もう一度で元の場所へ戻る。","src":1},
-{"id":"VIEW-008","cat":"VIEW","title":"ダブルクリックで開く","desc":"単クリックは選択に使い、開く操作を分ける。","src":1},
-{"id":"VIEW-009","cat":"VIEW","title":"同じ投稿内の画像を送る","desc":"複数枚のまとまりの中だけで前後へ移動する。","src":0,"ref":"MyVisualArchiveApp.swift:3876"},
-{"id":"VIEW-010","cat":"VIEW","title":"最後の一枚から先頭に循環","desc":"末尾でも送り続けられる。端で止める案と比較する。","src":0,"ref":"MyVisualArchiveApp.swift:3876"},
-{"id":"VIEW-011","cat":"VIEW","title":"一覧の順で左右キー移動","desc":"投稿を越えて進む。チャット別ではその行の中に限る。","src":1},
-{"id":"VIEW-012","cat":"VIEW","title":"拡大画面のサムネイル列","desc":"下部の小さな画像から直接別の一枚へ飛ぶ。","src":0,"ref":"MyVisualArchiveApp.swift:3849"},
-{"id":"VIEW-013","cat":"VIEW","title":"閉じると最後の画像へ復帰","desc":"見ていた画像が一覧の画面内に残り、複数選択も失わない。","src":1},
-{"id":"VIEW-014","cat":"VIEW","title":"既定アプリで開く","desc":"内蔵表示とは別に、macOSで設定したアプリへ渡す。","src":1},
-{"id":"VIEW-015","cat":"VIEW","title":"原寸と全体を切り替える","desc":"等倍表示で細部を確認し、もう一度で全体に戻す。","src":2},
-{"id":"VIEW-016","cat":"VIEW","title":"二枚を並べて比較","desc":"別案を左右に表示し、同じ位置を拡大して違いを見比べる。","src":2},
-{"id":"SRC-001","cat":"SRC","title":"すべての画像","desc":"複数の保存元をまとめ、Downloadsも含めた一つの一覧にする。","src":0,"ref":"ArchiveModels.swift:113"},
-{"id":"SRC-002","cat":"SRC","title":"Downloads専用の入口","desc":"ほかの場所を混ぜずダウンロードした画像だけを開く。","src":0,"ref":"ArchiveModels.swift:118"},
-{"id":"SRC-003","cat":"SRC","title":"任意のフォルダを開く","desc":"⌘Oで選択。恒久登録せず一度見るだけでも使える。","src":1},
-{"id":"SRC-004","cat":"SRC","title":"フォルダを窓にドロップ","desc":"Finderからフォルダを落として閲覧を開始する。","src":1},
-{"id":"SRC-005","cat":"SRC","title":"初回は場所を自分で選ぶ","desc":"初回に個人的なDownloadsをいきなり表示しない。","src":1},
-{"id":"SRC-006","cat":"SRC","title":"起動時にDownloadsを開く","desc":"場所選びなしで新しい画像を見せる。初回手動選択案と比較する。","src":1},
-{"id":"SRC-007","cat":"SRC","title":"指定した場所から再開","desc":"自分で許可した場所だけ次回自動で開く。","src":1},
-{"id":"SRC-008","cat":"SRC","title":"最後に見た場所を復元","desc":"終了直前の場所から自動再開。共有画面での露出に注意する。","src":1},
-{"id":"SRC-009","cat":"SRC","title":"保存元フォルダを開く","desc":"ライブラリの元フォルダをFinderで開く。","src":0,"ref":"MyVisualArchiveApp.swift:1058"},
-{"id":"SRC-010","cat":"SRC","title":"手動で再読み込み","desc":"画像と動画を更新するショートカットを用意する。","src":0,"ref":"MyVisualArchiveApp.swift:3082"},
-{"id":"SRC-011","cat":"SRC","title":"フォルダの変更を自動反映","desc":"Finderで追加・削除した画像だけを反映する。","src":1},
-{"id":"SRC-012","cat":"SRC","title":"更新後も画像位置を維持","desc":"先頭では新着を見せ、途中なら見ていた一枚の位置を保つ。","src":1},
-{"id":"SRC-013","cat":"SRC","title":"タブごとの位置を記憶","desc":"別タブの位置を引き継がず、戻った時にそのタブの位置を復元する。","src":1},
-{"id":"SRC-014","cat":"SRC","title":"同じ原本の二重表示を防ぐ","desc":"複数の場所から参照されていても一覧に一度だけ出す。","src":1},
-{"id":"SRC-015","cat":"SRC","title":"サブフォルダもまとめて表示","desc":"必要なフォルダだけ子孫を含める。チャットとはみなさない。","src":2},
-{"id":"SRC-016","cat":"SRC","title":"複数の場所を別窓で閲覧","desc":"一方の選択やスクロールがもう一方へ影響しない。","src":2},
-{"id":"GEN-001","cat":"GEN","title":"生成画像の専用入口","desc":"毎回保存先を探さず、生成した画像を直接開く。","src":0,"ref":"ArchiveModels.swift:116"},
-{"id":"GEN-002","cat":"GEN","title":"全チャットを一つの時系列にする","desc":"フォルダをまたいで新しい画像から順に眺める。","src":1},
-{"id":"GEN-003","cat":"GEN","title":"会話ごとに画像をまとめる","desc":"同時に作った別会話の画像を混ぜず、グループごとに複数段で見る。","src":0,"ref":"MyVisualArchiveApp.swift:2910"},
-{"id":"GEN-004","cat":"GEN","title":"チャットごとに横一行","desc":"数百枚ある会話でも縦方向に一行しか使わない。","src":0,"ref":"MyVisualArchiveApp.swift:3138"},
-{"id":"GEN-005","cat":"GEN","title":"チャット別は生成画像だけ","desc":"Downloadsや普通のフォルダには切替を出さず、子を会話扱いしない。","src":1},
-{"id":"GEN-006","cat":"GEN","title":"行見出しにフォルダ名を表示","desc":"元の保存フォルダ名を会話の識別に使う。","src":0,"ref":"MyVisualArchiveApp.swift:2922"},
-{"id":"GEN-007","cat":"GEN","title":"行ごとに枚数と日付を表示","desc":"いつ、どれだけ生成した会話かを見出しから判断する。","src":0,"ref":"MyVisualArchiveApp.swift:2926"},
-{"id":"GEN-008","cat":"GEN","title":"会話タイトルを表示","desc":"取得許可がある場合のみIDを実際のタイトルに置き換える。","src":1},
-{"id":"GEN-009","cat":"GEN","title":"会話の最新画像順に行を並べる","desc":"以前の会話に新しい画像が追加されると上に来る。","src":1},
-{"id":"GEN-010","cat":"GEN","title":"横行ごとのスクロール位置を保持","desc":"別の行を動かしても、見ていた画像の横位置はそのままにする。","src":1},
-{"id":"GEN-011","cat":"GEN","title":"横一行でもサイズを共有","desc":"一覧と同じサイズ選択のまま、正方形の強制や独自の縮小をしない。","src":0,"ref":"MyVisualArchiveApp.swift:2932"},
-{"id":"GEN-012","cat":"GEN","title":"添付した画像の専用一覧","desc":"生成結果と自分が入力した画像を分ける。","src":0,"ref":"ArchiveModels.swift:117"},
-{"id":"GEN-013","cat":"GEN","title":"過去の添付履歴を読み込む","desc":"本人が許可したローカル履歴から以前の添付画像を見つける。","src":0,"ref":"MyVisualArchiveApp.swift:1074"},
-{"id":"GEN-014","cat":"GEN","title":"会話をピン留め","desc":"頻繁に見る会話を先頭に固定する。","src":1},
-{"id":"GEN-015","cat":"GEN","title":"会話を折りたたむ","desc":"長い行を見出しだけにして、必要な時に開く。","src":1},
-{"id":"GEN-016","cat":"GEN","title":"入力画像と出力画像を見比べる","desc":"同じ会話の添付と生成結果を対で並べる。","src":2},
-{"id":"ORG-001","cat":"ORG","title":"星でお気に入り登録","desc":"一覧の画像からすぐに追加・解除する。","src":0,"ref":"MyVisualArchiveApp.swift:1032"},
-{"id":"ORG-002","cat":"ORG","title":"お気に入り専用タブ","desc":"元の場所に関係なく星を付けた画像を集める。","src":0,"ref":"MyVisualArchiveApp.swift:4561"},
-{"id":"ORG-003","cat":"ORG","title":"星を付けてもサイドバーを維持","desc":"登録操作で場所や左側の一覧を勝手に変えない。","src":1},
-{"id":"ORG-004","cat":"ORG","title":"アップロード済みの目印","desc":"外部に掲載したかどうかを手動でチェックする。実際の投稿はしない。","src":0,"ref":"MyVisualArchiveApp.swift:790"},
-{"id":"ORG-005","cat":"ORG","title":"未アップロードだけを抽出","desc":"目印のない画像に絞り、掲載の重複を避ける。","src":1},
-{"id":"ORG-006","cat":"ORG","title":"一覧から非表示にする","desc":"ファイルを消さずに通常の閲覧対象から外す。","src":0,"ref":"MyVisualArchiveApp.swift:798"},
-{"id":"ORG-007","cat":"ORG","title":"非表示済みの専用一覧","desc":"隠した画像をまとめて確認できるようにする。","src":0,"ref":"ArchiveModels.swift:120"},
-{"id":"ORG-008","cat":"ORG","title":"再表示して元へ戻す","desc":"星や分類を失わず通常一覧に戻す。","src":0,"ref":"MyVisualArchiveApp.swift:798"},
-{"id":"ORG-009","cat":"ORG","title":"原本をゴミ箱に移す","desc":"非表示とは別に元ファイルを削除する。実行前に確認する。","src":0,"ref":"MyVisualArchiveApp.swift:807"},
-{"id":"ORG-010","cat":"ORG","title":"整理状態の永続化","desc":"星、チェック、非表示、分類をアプリ更新後も保つ。","src":0,"ref":"MyVisualArchiveApp.swift:1635"},
-{"id":"ORG-011","cat":"ORG","title":"改名・移動後も状態を保持","desc":"同じ原本なら名前や場所が変わっても星を引き継ぐ。","src":1},
-{"id":"ORG-012","cat":"ORG","title":"複数枚の状態を一括変更","desc":"選択範囲に星・非表示・チェックをまとめて適用する。","src":1},
-{"id":"ORG-013","cat":"ORG","title":"色ラベルで整理","desc":"用途ごとに視覚的な印を付ける。","src":2},
-{"id":"ORG-014","cat":"ORG","title":"画像ごとのメモ","desc":"撮影条件や気になった点を自分用に記録する。","src":2},
-{"id":"FLD-001","cat":"FLD","title":"分類フォルダを作成","desc":"画像をまとめる場所に名前を付ける。","src":0,"ref":"MyVisualArchiveApp.swift:674"},
-{"id":"FLD-002","cat":"FLD","title":"Finder連動のリンク分類","desc":"原本はそのまま、実フォルダにリンクを作って分類する。","src":0,"ref":"MyVisualArchiveApp.swift:641"},
-{"id":"FLD-003","cat":"FLD","title":"フォルダへドラッグして分類","desc":"左側のフォルダをドロップ先にする。","src":0,"ref":"MyVisualArchiveApp.swift:2011"},
-{"id":"FLD-004","cat":"FLD","title":"お気に入りから分類","desc":"お気に入り画面から移動せず、分類先へドロップする。","src":0,"ref":"MyVisualArchiveApp.swift:4079"},
-{"id":"FLD-005","cat":"FLD","title":"右クリックから分類","desc":"ドラッグなしでメニューから分類先を選ぶ。","src":0,"ref":"MyVisualArchiveApp.swift:2727"},
-{"id":"FLD-006","cat":"FLD","title":"分類を解除","desc":"原本を消さず、分類フォルダのリンクを外す。","src":0,"ref":"MyVisualArchiveApp.swift:763"},
-{"id":"FLD-007","cat":"FLD","title":"複数の分類に同時登録","desc":"同じ画像を複数の場所から参照できるようにする。","src":1},
-{"id":"FLD-008","cat":"FLD","title":"分類先へ原本をコピー","desc":"リンクでなく独立した実ファイルを作る。必要な容量も増える。","src":1},
-{"id":"FLD-009","cat":"FLD","title":"分類先へ原本を移動","desc":"実ファイルの移動を確認してから、元の場所から消す。","src":1},
-{"id":"FLD-010","cat":"FLD","title":"分類先をFinderで開く","desc":"作ったフォルダを直接確認する。","src":0,"ref":"MyVisualArchiveApp.swift:725"},
-{"id":"FLD-011","cat":"FLD","title":"フォルダ名を変更","desc":"登録済み画像の所属も新しい名前に引き継ぐ。","src":0,"ref":"MyVisualArchiveApp.swift:733"},
-{"id":"FLD-012","cat":"FLD","title":"フォルダ別の件数表示","desc":"左側に分類済みの枚数を出す。","src":0,"ref":"MyVisualArchiveApp.swift:729"},
-{"id":"FLD-013","cat":"FLD","title":"人物別タブ","desc":"人物ごとにまとめた画像を通常のフォルダと別に見る。","src":0,"ref":"MyVisualArchiveApp.swift:4565"},
-{"id":"FLD-014","cat":"FLD","title":"人物の手動登録","desc":"自分で人物名を付けて分類を始める。","src":0,"ref":"MyVisualArchiveApp.swift:4158"},
-{"id":"FLD-015","cat":"FLD","title":"人物管理だけ解除","desc":"画像を削除せず人物の登録を外す。","src":0,"ref":"MyVisualArchiveApp.swift:4221"},
-{"id":"FLD-016","cat":"FLD","title":"顔で自動グループ化","desc":"端末内で似た顔の画像をまとめる。正方形の切り抜きとは独立。","src":0,"ref":"MyVisualArchiveApp.swift:575"},
-{"id":"FLD-017","cat":"FLD","title":"成功時の確認画面を省く","desc":"通常の分類が成功したらその場で反映し、失敗だけを知らせる。","src":1},
-{"id":"FIND-001","cat":"FIND","title":"キーワード検索","desc":"保存されている説明や関連テキストから画像を探す。","src":0,"ref":"MyVisualArchiveApp.swift:3063"},
-{"id":"FIND-002","cat":"FIND","title":"ファイル名で探す","desc":"説明がない画像もファイル名で絞り込む。","src":1},
-{"id":"FIND-003","cat":"FIND","title":"お気に入り内検索","desc":"星を付けた画像だけを対象にする。","src":0,"ref":"MyVisualArchiveApp.swift:4018"},
-{"id":"FIND-004","cat":"FIND","title":"保存順に表示","desc":"元のライブラリに保存された順を使う。","src":0,"ref":"MyVisualArchiveApp.swift:3167"},
-{"id":"FIND-005","cat":"FIND","title":"新しい順と古い順を切替","desc":"日時の昇順・降順を選ぶ。","src":0,"ref":"MyVisualArchiveApp.swift:3167"},
-{"id":"FIND-006","cat":"FIND","title":"ファイル名の自然順","desc":"2の次に10が来るよう番号を考慮して並べる。","src":1},
-{"id":"FIND-007","cat":"FIND","title":"手動順と自動順を往復","desc":"日付順を一度見ても、作った並びを失わない。","src":1},
-{"id":"FIND-008","cat":"FIND","title":"統合一覧とDownloadsで順序を共有","desc":"両方にある画像は同じ相対順で見る。独立した順序案と比較する。","src":1},
-{"id":"FIND-009","cat":"FIND","title":"右クリックで類似画像検索","desc":"一枚を選び、端末内で見た目の近い画像を探す。","src":0,"ref":"MyVisualArchiveApp.swift:2450"},
-{"id":"FIND-010","cat":"FIND","title":"特徴量のメモリ再利用","desc":"再検索時の計算を減らす。画像を別サーバーに送らない。","src":0,"ref":"MyVisualArchiveApp.swift:4426"},
-{"id":"FIND-011","cat":"FIND","title":"検索中にも結果を更新","desc":"最後まで待たずに、近いものから上位候補を確認する。","src":0,"ref":"MyVisualArchiveApp.swift:4450"},
-{"id":"FIND-012","cat":"FIND","title":"日付範囲で絞り込む","desc":"期間を指定して探す。","src":2},
-{"id":"FIND-013","cat":"FIND","title":"縦横比で絞り込む","desc":"縦長・横長・正方形だけを見る。","src":2},
-{"id":"FIND-014","cat":"FIND","title":"検索条件を保存","desc":"何度も使う絞り込みを次回も呼び出す。","src":2},
-{"id":"OUT-001","cat":"OUT","title":"選んだ画像をコピー","desc":"別のアプリに画像を貼り付けて作業を始める。","src":0,"ref":"MyVisualArchiveApp.swift:1046"},
-{"id":"OUT-002","cat":"OUT","title":"コピー完了を短時間だけ表示","desc":"成功後2秒ほどで元のボタンに戻す。","src":0,"ref":"MyVisualArchiveApp.swift:1855"},
-{"id":"OUT-003","cat":"OUT","title":"GIF形式のままコピー","desc":"静止画化せず元のGIFデータを渡す。","src":0,"ref":"MyVisualArchiveApp.swift:1048"},
-{"id":"OUT-004","cat":"OUT","title":"Finderで画像を表示","desc":"該当ファイルを選択した状態で開く。","src":0,"ref":"MyVisualArchiveApp.swift:1041"},
-{"id":"OUT-005","cat":"OUT","title":"ブラウザへのドラッグ","desc":"添付先に画像ファイルを渡す。並べ替えとは別動作。","src":0,"ref":"MyVisualArchiveApp.swift:1696"},
-{"id":"OUT-006","cat":"OUT","title":"DownloadsからFinderへ移動","desc":"実際の移動を検知した場合にだけDownloadsから取り除く。","src":0,"ref":"MyVisualArchiveApp.swift:1791"},
-{"id":"OUT-007","cat":"OUT","title":"外部ドラッグはコピーに限定","desc":"移動先にかかわらず原本を残す。Finder移動案と比較する。","src":1},
-{"id":"OUT-008","cat":"OUT","title":"複数ファイルを外部へ渡す","desc":"選択中の画像をまとめて添付する。","src":1},
-{"id":"OUT-009","cat":"OUT","title":"拡大中の画像をドラッグ","desc":"一覧へ戻らず外部アプリへ渡せるようにする。","src":0,"ref":"MyVisualArchiveApp.swift:3818"},
-{"id":"OUT-010","cat":"OUT","title":"共有メニュー","desc":"macOSの共有先に直接渡す。","src":2},
-{"id":"OUT-011","cat":"OUT","title":"小さくして書き出す","desc":"画面用や添付用の軽いコピーを原本とは別に作る。","src":2},
-{"id":"OUT-012","cat":"OUT","title":"並び順で連番を書き出す","desc":"元のファイル名を変えず、選んだ順で複製に番号を付ける。","src":2},
-{"id":"DUP-001","cat":"DUP","title":"重複項目の専用一覧","desc":"同じ画像の組だけをまとめて見る。","src":0,"ref":"ArchiveModels.swift:119"},
-{"id":"DUP-002","cat":"DUP","title":"完全一致を画素で確認","desc":"ファイル名や形式ではなく、復号した画素で一致を判定する。","src":0,"ref":"MyVisualArchiveApp.swift:1104"},
-{"id":"DUP-003","cat":"DUP","title":"アニメGIFを静止画と区別","desc":"先頭フレームだけで完全一致としない。","src":0,"ref":"MyVisualArchiveApp.swift:1194"},
-{"id":"DUP-004","cat":"DUP","title":"バックグラウンド重複検査","desc":"一覧の利用を止めずに検査する。","src":0,"ref":"MyVisualArchiveApp.swift:885"},
-{"id":"DUP-005","cat":"DUP","title":"起動時の自動検査","desc":"アプリを開くたびに差分を調べる。","src":1},
-{"id":"DUP-006","cat":"DUP","title":"タブを開いた時の再検査","desc":"重複一覧へ移った時に検査を開始する。","src":0,"ref":"MyVisualArchiveApp.swift:60"},
-{"id":"DUP-007","cat":"DUP","title":"手動の再検査","desc":"利用者が任意のタイミングで比較をやり直せる。","src":0,"ref":"MyVisualArchiveApp.swift:3094"},
-{"id":"DUP-008","cat":"DUP","title":"重複組を保存順で整理","desc":"どれを残すか判断できるよう保存の順番で並べる。","src":0,"ref":"MyVisualArchiveApp.swift:824"},
-{"id":"DUP-009","cat":"DUP","title":"一組だけまとめて整理","desc":"先頭一枚を残して同じ組の残りをゴミ箱へ移す。","src":0,"ref":"MyVisualArchiveApp.swift:816"},
-{"id":"DUP-010","cat":"DUP","title":"全組の一括整理","desc":"各組の一枚を残してまとめて処理する。個別処理と分けて判断する。","src":0,"ref":"MyVisualArchiveApp.swift:820"},
-{"id":"DUP-011","cat":"DUP","title":"削除直前の一致確認","desc":"検査以降に変更されたファイルを削除対象から外す。","src":0,"ref":"MyVisualArchiveApp.swift:870"},
-{"id":"DUP-012","cat":"DUP","title":"残す画像を自分で指定","desc":"先頭以外にも保護する一枚を指定できるようにする。","src":2},
-{"id":"MOV-001","cat":"MOV","title":"一覧でGIFを再生","desc":"画像のタイル内でアニメーションを動かす。","src":0,"ref":"MyVisualArchiveApp.swift:1871"},
-{"id":"MOV-002","cat":"MOV","title":"拡大画面でGIFを再生","desc":"元の縦横比を維持して動く画像を開く。","src":0,"ref":"MyVisualArchiveApp.swift:3807"},
-{"id":"MOV-003","cat":"MOV","title":"画面外のGIFを停止","desc":"見えているものだけを再生して負荷を下げる。","src":1},
-{"id":"MOV-004","cat":"MOV","title":"すべての動画タブ","desc":"画像を混ぜず動画だけを並べる。","src":0,"ref":"ArchiveModels.swift:114"},
-{"id":"MOV-005","cat":"MOV","title":"動画のサムネイル表示","desc":"再生前に内容を確認する。","src":0,"ref":"MyVisualArchiveApp.swift:3350"},
-{"id":"MOV-006","cat":"MOV","title":"動画をドラッグして渡す","desc":"サムネイルから動画ファイル本体を外部に渡す。","src":0,"ref":"MyVisualArchiveApp.swift:1717"},
-{"id":"MOV-007","cat":"MOV","title":"動画のループ再生","desc":"末尾まで再生したら先頭から自動で続ける。","src":0,"ref":"MyVisualArchiveApp.swift:3382"},
-{"id":"MOV-008","cat":"MOV","title":"縦動画を大きく開く","desc":"縦長を優先しつつ画面内に全体を収める。","src":1},
-{"id":"MOV-009","cat":"MOV","title":"動画から静止画を連続抽出","desc":"一定間隔で静止画をまとめて作る。","src":0,"ref":"MyVisualArchiveApp.swift:3404"},
-{"id":"MOV-010","cat":"MOV","title":"間隔のプリセット","desc":"よく使う秒数を一度で選ぶ。","src":0,"ref":"MyVisualArchiveApp.swift:3586"},
-{"id":"MOV-011","cat":"MOV","title":"秒数を直接指定","desc":"決まった選択肢にない細かい間隔を使う。","src":0,"ref":"MyVisualArchiveApp.swift:3596"},
-{"id":"MOV-012","cat":"MOV","title":"抽出予定枚数を確認","desc":"大量に保存する前に枚数の目安を出す。","src":0,"ref":"MyVisualArchiveApp.swift:3607"},
-{"id":"MOV-013","cat":"MOV","title":"Downloadsに自動保存","desc":"切り抜きを毎回保存先を聞かずに書き出す。","src":0,"ref":"MyVisualArchiveApp.swift:3480"},
-{"id":"MOV-014","cat":"MOV","title":"抽出の途中キャンセル","desc":"中断までに完成した静止画は残す。","src":0,"ref":"MyVisualArchiveApp.swift:3641"},
-{"id":"MOV-015","cat":"MOV","title":"切り抜き専用の一覧","desc":"大量のフレームが通常の画像一覧を埋めないようにする。","src":0,"ref":"ArchiveModels.swift:115"},
-{"id":"MOV-016","cat":"MOV","title":"過去の切り抜きを分類","desc":"過去に書き出したフレームを判別し、専用一覧にまとめる。","src":0,"ref":"MyVisualArchiveApp.swift:1602"},
-{"id":"MOV-017","cat":"MOV","title":"一区間だけ切り抜く","desc":"動画の開始と終了を選んで必要な部分だけを抽出する。","src":2},
-{"id":"UX-001","cat":"UX","title":"画像を端末内だけで処理","desc":"外部に送信しない。本人が選んだ外部への添付は除く。","src":1},
-{"id":"UX-002","cat":"UX","title":"独自のディスクキャッシュなし","desc":"サムネイルの永続複製を増やさず、メモリ中心で扱う。","src":1},
-{"id":"UX-003","cat":"UX","title":"高速スクロール中は軽い表示","desc":"停止後に高精細化し、速く送っている最中の固まりを減らす。","src":1},
-{"id":"UX-004","cat":"UX","title":"高速スクロール後の正しい選択","desc":"別画像に入れ替わったら開かず、クリック対象の取り違えを防ぐ。","src":1},
-{"id":"UX-005","cat":"UX","title":"保存場所の接続切れから復帰","desc":"外部ドライブの切断を削除扱いせず再試行する。","src":1},
-{"id":"UX-006","cat":"UX","title":"動きを減らす設定を尊重","desc":"画面遷移や出現演出を省いても操作できる。","src":1},
-{"id":"UX-007","cat":"UX","title":"キーボードのみで操作","desc":"画像選択や移動、画面の終了までマウスなしで行う。","src":1},
-{"id":"UX-008","cat":"UX","title":"VoiceOverで操作","desc":"画像名、選択、ボタン名、現在地を読み上げで区別できるようにする。","src":1},
-{"id":"UX-009","cat":"UX","title":"原本の操作前だけ確認","desc":"取り返せない変更には対象と件数を示す。","src":1},
-{"id":"UX-010","cat":"UX","title":"読込失敗と空を区別","desc":"画像がないのか、アクセスできないのかを判別できるようにする。","src":1},
-{"id":"UX-011","cat":"UX","title":"操作履歴からまとめて戻す","desc":"複数の整理操作をさかのぼり、戻す場所を指定する。","src":2},
-{"id":"IDEA-001","cat":"IDEA","title":"一時シャッフル","desc":"手動順は守りながら自分の画像を違う並びで眺める。","src":1},
-{"id":"IDEA-002","cat":"IDEA","title":"気になる一枚から元の場所へ","desc":"シャッフルで見つけた一枚を通常一覧で選択して戻る。","src":1},
-{"id":"IDEA-003","cat":"IDEA","title":"過去の今日","desc":"前年の同じ日付に保存した画像を振り返る。","src":1},
-{"id":"IDEA-004","cat":"IDEA","title":"類似画像を辿る","desc":"似た画像から次の起点を選び、前の一枚へ戻れるようにする。","src":1},
-{"id":"IDEA-005","cat":"IDEA","title":"没入表示","desc":"ツールバーを隠して画像だけを眺める。","src":1},
-{"id":"IDEA-006","cat":"IDEA","title":"起動時だけ静かに画像が現れる","desc":"最初の数枚だけ時間差で表示。以降のスクロールでは繰り返さない。","src":1},
-{"id":"IDEA-007","cat":"IDEA","title":"選んだ場所から滑らかに拡大","desc":"開く前と閉じた後の位置関係を動きで伝える。","src":1},
-{"id":"IDEA-008","cat":"IDEA","title":"今日の小さな展示","desc":"自分で指定した場所から数枚を選んで一日だけ展示する。","src":2},
-{"id":"IDEA-009","cat":"IDEA","title":"配色で眺める","desc":"近い色の写真を並べ、一時的な色の流れを作る。","src":2},
-{"id":"IDEA-010","cat":"IDEA","title":"二枚のどちらを残すか比較","desc":"似た案を対で選び、勝ち残った候補だけを一時的に集める。削除はしない。","src":2},
-{"id":"IDEA-011","cat":"IDEA","title":"一時トレイ","desc":"複数の場所から画像を仮置きし、最後にまとめて外部へ渡す。","src":2},
-{"id":"IDEA-012","cat":"IDEA","title":"表紙を選ぶ","desc":"よく見る場所の代表画像を自分で決める。","src":2}
+{"id":"GAL-001","cat":"GAL","title":"縦横比を保って画像を並べる","desc":"縦長の画像も横長の画像も、切り取らずに列ごとに隙間なく並べます。","src":0,"ref":"MyVisualArchiveApp.swift:2366"},
+{"id":"GAL-002","cat":"GAL","title":"画像を正方形で並べる","desc":"画像の一部を切り取って、すべて同じ大きさの正方形で表示します。","src":0,"ref":"MyVisualArchiveApp.swift:2635"},
+{"id":"GAL-003","cat":"GAL","title":"顔を中心に正方形で表示する","desc":"顔が画像の端にあっても、なるべく中央に来るように表示します。","src":0,"ref":"MyVisualArchiveApp.swift:2635"},
+{"id":"GAL-004","cat":"GAL","title":"集合写真では全員の顔を入れる","desc":"全員が入らない場合は、最も大きく写っている顔を優先します。","src":1},
+{"id":"GAL-005","cat":"GAL","title":"画像の表示サイズを5段階から選ぶ","desc":"一度にたくさん見たいときは小さく、細部を見たいときは大きくできます。","src":0,"ref":"MyVisualArchiveApp.swift:2482"},
+{"id":"GAL-006","cat":"GAL","title":"画面上部で並べ方を切り替える","desc":"縦横比を保つ表示と正方形の表示を、いつでも切り替えられます。","src":0,"ref":"MyVisualArchiveApp.swift:3145"},
+{"id":"GAL-007","cat":"GAL","title":"表示設定を次回も使う","desc":"アプリを開き直しても、画像の大きさと並べ方を引き継ぎます。","src":0,"ref":"MyVisualArchiveApp.swift:3000"},
+{"id":"GAL-008","cat":"GAL","title":"指の動きに合わせて拡大・縮小する","desc":"トラックパッドで2本の指を開いたり閉じたりして、大きさを少しずつ自由に変えられます。","src":1},
+{"id":"GAL-009","cat":"GAL","title":"読み込み中も画像の位置を動かさない","desc":"ほかの画像が読み込まれても、見ている画像が急にずれません。","src":1},
+{"id":"GAL-010","cat":"GAL","title":"ツールバーを1行に収める","desc":"ウィンドウを狭めたら、使用頻度の低い操作をメニューにまとめます。","src":1},
+{"id":"GAL-011","cat":"GAL","title":"一覧の上に枚数を表示しない","desc":"合計やフォルダ別の内訳を省き、画像を表示する場所を広く取ります。","src":1},
+{"id":"GAL-012","cat":"GAL","title":"画像同士の間隔を調整する","desc":"画像のサイズを変えずに、余白だけを広げたり狭めたりできます。","src":2},
+{"id":"DND-001","cat":"DND","title":"画像をドラッグして順番を変える","desc":"2枚を交換するのではなく、好きな位置に画像を差し込みます。","src":0,"ref":"MyVisualArchiveApp.swift:2272"},
+{"id":"DND-002","cat":"DND","title":"複数の画像をまとめて動かす","desc":"選んだ順ではなく、画面に並んでいる順を保って移動します。","src":1},
+{"id":"DND-003","cat":"DND","title":"画像の左右で挿入位置を決める","desc":"別の画像の左半分に重ねて離すとその前に、右半分ならその後ろに入ります。","src":0,"ref":"MyVisualArchiveApp.swift:2324"},
+{"id":"DND-004","cat":"DND","title":"画像の間や余白にもドロップする","desc":"画像の間の余白や最終行の空いたところで離しても、近くに挿入できます。","src":1},
+{"id":"DND-005","cat":"DND","title":"ドラッグ中に画面の端でスクロールする","desc":"画像をつかんだまま、画面の外にある場所まで移動できます。","src":1},
+{"id":"DND-006","cat":"DND","title":"ドラッグ中に画像の移動先を表示する","desc":"周りの画像が滑らかに動いて、指を離す前に移動後の並びがわかります。","src":1},
+{"id":"DND-007","cat":"DND","title":"並べ替えるときに一覧を読み直さない","desc":"画像を移動しても、画面がちらついたり先頭に戻ったりしません。","src":1},
+{"id":"DND-008","cat":"DND","title":"自分で並べた順番を保存する","desc":"アプリを閉じて開き直しても、同じ順番で表示します。","src":0,"ref":"MyVisualArchiveApp.swift:147"},
+{"id":"DND-009","cat":"DND","title":"一覧ごとに別の順番で並べる","desc":"お気に入りで順序を変えても、元のフォルダやチャットの並びは変わりません。","src":0,"ref":"MyVisualArchiveApp.swift:134"},
+{"id":"DND-010","cat":"DND","title":"新しい画像は先頭に追加する","desc":"すでに自分で並べた画像の順番を保ち、新着だけをその前に表示します。","src":1},
+{"id":"DND-011","cat":"DND","title":"並べ替えを取り消す・やり直す","desc":"⌘Zで直前の並びに戻し、⇧⌘Zでやり直せます。","src":1},
+{"id":"DND-012","cat":"DND","title":"Escでドラッグを中止する","desc":"画像を移動する前の状態に戻します。選択は解除しません。","src":1},
+{"id":"DND-013","cat":"DND","title":"メニューから先頭や末尾に移動する","desc":"長い一覧でも、端までドラッグせずに画像を移動できます。","src":1},
+{"id":"DND-014","cat":"DND","title":"立て続けに並べ替えても最後の順番を保存する","desc":"前の移動を保存している間にもう一度動かしても、最後の操作まで反映します。","src":1},
+{"id":"DND-015","cat":"DND","title":"好きな位置に画像を置いて固定する","desc":"順番だけでなく、どの画像をどこに置いたかも保存します。窓の幅が変わっても配置は固定です。","src":2},
+{"id":"VIEW-001","cat":"VIEW","title":"1回のクリックでは選択だけする","desc":"画像をクリックしても拡大せず、そのまま整理を続けられます。","src":1},
+{"id":"VIEW-002","cat":"VIEW","title":"⌘キーで離れた画像を選ぶ","desc":"⌘キーを押しながらクリックすると、1枚ずつ選択に加えたり外したりできます。","src":1},
+{"id":"VIEW-003","cat":"VIEW","title":"Shiftキーで範囲を選ぶ","desc":"最初の画像を選び、Shiftキーを押しながら最後の画像をクリックすると、間の画像も選べます。","src":1},
+{"id":"VIEW-004","cat":"VIEW","title":"一覧の画像をすべて選ぶ","desc":"⌘Aで一覧全体を選択します。検索中は検索結果だけが対象です。","src":1},
+{"id":"VIEW-005","cat":"VIEW","title":"Escで選択をすべて解除する","desc":"何枚選んでいても、Escを1回押すだけで選択を解除できます。","src":1},
+{"id":"VIEW-006","cat":"VIEW","title":"Imagloの中で画像を大きく見る","desc":"別のアプリを開かずに、画像全体を大きく表示します。","src":0,"ref":"MyVisualArchiveApp.swift:3720"},
+{"id":"VIEW-007","cat":"VIEW","title":"スペースキーで画像を確認する","desc":"選んだ画像を大きく表示し、もう一度押すと一覧に戻ります。","src":1},
+{"id":"VIEW-008","cat":"VIEW","title":"ダブルクリックで画像を開く","desc":"画像を開く操作と、1回のクリックで選択する操作を分けます。","src":1},
+{"id":"VIEW-009","cat":"VIEW","title":"同じ投稿の画像だけを順に見る","desc":"1つの投稿に画像が複数あるとき、その中だけで前後の画像に切り替えます。","src":0,"ref":"MyVisualArchiveApp.swift:3876"},
+{"id":"VIEW-010","cat":"VIEW","title":"最後の画像の次に最初の画像を表示する","desc":"最後まで見たあとに「次へ」を押すと、最初の画像に戻ります。","src":0,"ref":"MyVisualArchiveApp.swift:3876"},
+{"id":"VIEW-011","cat":"VIEW","title":"左右の矢印キーで前後の画像を見る","desc":"一覧に並んでいる順に移動します。チャット別の表示では同じチャット内だけを移動します。","src":1},
+{"id":"VIEW-012","cat":"VIEW","title":"拡大中にほかの画像を小さく並べる","desc":"画面下に並ぶ小さな画像を選んで、見たい1枚に切り替えられます。","src":0,"ref":"MyVisualArchiveApp.swift:3849"},
+{"id":"VIEW-013","cat":"VIEW","title":"拡大表示を閉じたら最後に見た画像の位置に戻る","desc":"例えば3枚先まで見てから閉じると、その3枚先の画像が一覧に見える状態に戻ります。","src":1},
+{"id":"VIEW-014","cat":"VIEW","title":"Macの既定のアプリで画像を開く","desc":"Finderでその画像を開くときと同じアプリを使えます。","src":1},
+{"id":"VIEW-015","cat":"VIEW","title":"等倍表示と全体表示を切り替える","desc":"画像を元の解像度で細部まで見たり、画面に収まる大きさで全体を見たりできます。","src":2},
+{"id":"VIEW-016","cat":"VIEW","title":"2枚を左右に並べて見比べる","desc":"似た写真や生成した別案を並べ、同じ部分を拡大して違いを確認できます。","src":2},
+{"id":"SRC-001","cat":"SRC","title":"複数の場所にある画像をまとめて見る","desc":"「すべての画像」に、ダウンロードフォルダを含む複数の保存先の画像を集めます。","src":0,"ref":"ArchiveModels.swift:113"},
+{"id":"SRC-002","cat":"SRC","title":"ダウンロードした画像だけを見る","desc":"「ダウンロード」を選ぶと、そのフォルダの画像だけを表示します。","src":0,"ref":"ArchiveModels.swift:118"},
+{"id":"SRC-003","cat":"SRC","title":"好きなフォルダを開く","desc":"⌘Oでフォルダを選んで、中の画像を見られます。登録は不要です。","src":1},
+{"id":"SRC-004","cat":"SRC","title":"フォルダをドラッグして開く","desc":"FinderからImagloのウィンドウにフォルダをドロップすると、中の画像を表示します。","src":1},
+{"id":"SRC-005","cat":"SRC","title":"初回は自分でフォルダを選ぶ","desc":"初めて起動したときは、自分で場所を選ぶまで画像を表示しません。","src":1},
+{"id":"SRC-006","cat":"SRC","title":"起動時にダウンロードフォルダを開く","desc":"毎回、ダウンロードした画像の一覧から始めます。","src":1},
+{"id":"SRC-007","cat":"SRC","title":"起動時に開くフォルダを指定する","desc":"最後にどこを見ていても、次回はあらかじめ指定した場所を開きます。","src":1},
+{"id":"SRC-008","cat":"SRC","title":"起動時に前回のフォルダを開く","desc":"前回アプリを閉じたときに見ていた場所から始めます。","src":1},
+{"id":"SRC-009","cat":"SRC","title":"保存先をFinderで開く","desc":"アプリで管理している画像の保存フォルダをFinderで開けます。","src":0,"ref":"MyVisualArchiveApp.swift:1058"},
+{"id":"SRC-010","cat":"SRC","title":"手動で一覧を更新する","desc":"ボタンやキーボード操作で、画像や動画を読み直せます。","src":0,"ref":"MyVisualArchiveApp.swift:3082"},
+{"id":"SRC-011","cat":"SRC","title":"フォルダの変更を自動で反映する","desc":"Finderで画像を追加したり削除したりすると、一覧にも反映されます。","src":1},
+{"id":"SRC-012","cat":"SRC","title":"更新後も見ていた位置を保つ","desc":"新しい画像が上に増えても、途中までスクロールしていれば見ていた画像の位置は変わりません。","src":1},
+{"id":"SRC-013","cat":"SRC","title":"タブごとにスクロール位置を覚える","desc":"別のタブに移ってから戻っても、さっき見ていた場所から続けられます。","src":1},
+{"id":"SRC-014","cat":"SRC","title":"同じファイルは一度だけ表示する","desc":"別々のフォルダから同じファイルを参照していても、まとめて見るときは1枚として扱います。","src":1},
+{"id":"SRC-015","cat":"SRC","title":"サブフォルダの中もまとめて見る","desc":"選んだフォルダの中にあるフォルダも含めて、画像を1つの一覧に並べます。","src":2},
+{"id":"SRC-016","cat":"SRC","title":"別々のフォルダを複数のウィンドウで開く","desc":"片方で画像を選んだりスクロールしたりしても、もう片方の表示は変わりません。","src":2},
+{"id":"GEN-001","cat":"GEN","title":"生成した画像をすぐに開く","desc":"「生成画像」を選ぶだけで、保存先を探さずに生成した画像を見られます。","src":0,"ref":"ArchiveModels.swift:116"},
+{"id":"GEN-002","cat":"GEN","title":"すべてのチャットの画像を新しい順に見る","desc":"どのチャットで作ったかに関係なく、新しい画像から順に並べます。","src":1},
+{"id":"GEN-003","cat":"GEN","title":"チャットごとに画像をまとめて見る","desc":"チャットごとに見出しを付け、画像が多いときは何段かに分けて並べます。","src":0,"ref":"MyVisualArchiveApp.swift:2910"},
+{"id":"GEN-004","cat":"GEN","title":"1つのチャットを横1列にまとめる","desc":"画像が多くても次のチャットが下に埋もれません。同じチャットの続きは横にスクロールして見ます。","src":0,"ref":"MyVisualArchiveApp.swift:3138"},
+{"id":"GEN-005","cat":"GEN","title":"「チャット別」は生成画像でだけ使う","desc":"ダウンロードフォルダなどでは「チャット別」を表示せず、子フォルダをチャットとして扱いません。","src":1},
+{"id":"GEN-006","cat":"GEN","title":"見出しに保存先のフォルダ名を使う","desc":"フォルダ名を手がかりに、どのチャットの画像かを見分けられます。","src":0,"ref":"MyVisualArchiveApp.swift:2922"},
+{"id":"GEN-007","cat":"GEN","title":"チャットごとに枚数と日付を表示する","desc":"見出しの横に、画像の枚数と最後に画像を作った日付を表示します。","src":0,"ref":"MyVisualArchiveApp.swift:2926"},
+{"id":"GEN-008","cat":"GEN","title":"見出しにチャットのタイトルを使う","desc":"許可した範囲でチャットのタイトルを読み込み、フォルダ名の代わりに表示します。","src":1},
+{"id":"GEN-009","cat":"GEN","title":"最近画像を作ったチャットを上に表示する","desc":"以前のチャットで画像を追加すると、そのチャットが先頭に移ります。","src":1},
+{"id":"GEN-010","cat":"GEN","title":"チャットごとに、横にどこまで見たかを覚える","desc":"別のチャットを見てから戻ると、先ほどの続きから見られます。","src":1},
+{"id":"GEN-011","cat":"GEN","title":"横1列でも画像の大きさと形を変えない","desc":"通常の一覧から切り替えても、画像が小さくなったり、すべて正方形になったりしません。","src":0,"ref":"MyVisualArchiveApp.swift:2932"},
+{"id":"GEN-012","cat":"GEN","title":"自分が添付した画像だけを見る","desc":"チャットに送った画像を、生成された画像とは別の一覧にまとめます。","src":0,"ref":"ArchiveModels.swift:117"},
+{"id":"GEN-013","cat":"GEN","title":"過去のチャットから添付画像を探す","desc":"許可した範囲でMacに残っている履歴を読み込み、以前に添付した画像も一覧に加えます。","src":0,"ref":"MyVisualArchiveApp.swift:1074"},
+{"id":"GEN-014","cat":"GEN","title":"よく見るチャットを先頭に固定する","desc":"ほかのチャットに新しい画像が増えても、指定したチャットを上に残します。","src":1},
+{"id":"GEN-015","cat":"GEN","title":"チャットを折りたたむ","desc":"画像を隠して見出しだけを残し、必要なときに開けます。","src":1},
+{"id":"GEN-016","cat":"GEN","title":"添付した画像と生成した画像を見比べる","desc":"同じチャットで使った参考画像と生成結果を並べて表示します。","src":2},
+{"id":"ORG-001","cat":"ORG","title":"星を付けてお気に入りに追加する","desc":"一覧を見ながら、画像ごとに星を付けたり外したりできます。","src":0,"ref":"MyVisualArchiveApp.swift:1032"},
+{"id":"ORG-002","cat":"ORG","title":"お気に入りを専用タブで見る","desc":"保存場所に関係なく、星を付けた画像だけをまとめて見られます。","src":0,"ref":"MyVisualArchiveApp.swift:4561"},
+{"id":"ORG-003","cat":"ORG","title":"星を付けてもサイドバーを閉じない","desc":"お気に入りに追加したあとも、左側のフォルダ一覧をそのまま使えます。","src":1},
+{"id":"ORG-004","cat":"ORG","title":"アップロード済みの画像に印を付ける","desc":"別のサイトに載せた画像を自分でチェックします。チェックしても画像は送信されません。","src":0,"ref":"MyVisualArchiveApp.swift:790"},
+{"id":"ORG-005","cat":"ORG","title":"まだアップロードしていない画像だけを見る","desc":"アップロード済みの印が付いていない画像に絞り込めます。","src":1},
+{"id":"ORG-006","cat":"ORG","title":"画像を削除せずに隠す","desc":"ファイルはそのまま残し、普段の一覧に表示しないようにします。","src":0,"ref":"MyVisualArchiveApp.swift:798"},
+{"id":"ORG-007","cat":"ORG","title":"非表示にした画像をまとめて見る","desc":"隠した画像だけを専用の一覧で確認できます。","src":0,"ref":"ArchiveModels.swift:120"},
+{"id":"ORG-008","cat":"ORG","title":"非表示を解除する","desc":"お気に入りや分類を保ったまま、元の一覧に画像を戻します。","src":0,"ref":"MyVisualArchiveApp.swift:798"},
+{"id":"ORG-009","cat":"ORG","title":"元のファイルをゴミ箱に移す","desc":"一覧から隠すだけでなく、確認してからMacのゴミ箱に移せます。","src":0,"ref":"MyVisualArchiveApp.swift:807"},
+{"id":"ORG-010","cat":"ORG","title":"アプリを更新しても整理した内容を残す","desc":"お気に入り、アップロード済みの印、非表示の設定、フォルダ分けを引き継ぎます。","src":0,"ref":"MyVisualArchiveApp.swift:1635"},
+{"id":"ORG-011","cat":"ORG","title":"ファイル名や保存場所が変わっても印を残す","desc":"Finderでファイル名を変えたり移動したりしても、星やチェックが消えません。","src":1},
+{"id":"ORG-012","cat":"ORG","title":"複数の画像をまとめて整理する","desc":"選んだ画像すべてに星やチェックを付けたり、まとめて非表示にしたりできます。","src":1},
+{"id":"ORG-013","cat":"ORG","title":"色で画像を分類する","desc":"例えば「作業中は青、完成したら緑」のように色で見分けられます。","src":2},
+{"id":"ORG-014","cat":"ORG","title":"画像にメモを付ける","desc":"撮影条件や気になったところを画像ごとに書き残せます。","src":2},
+{"id":"FLD-001","cat":"FLD","title":"分類用のフォルダを作る","desc":"「参考資料」など、好きな名前で画像の分類先を作れます。","src":0,"ref":"MyVisualArchiveApp.swift:674"},
+{"id":"FLD-002","cat":"FLD","title":"元の画像を動かさずにフォルダ分けする","desc":"分類先には元の画像へのリンクを作ります。Finderからも開けますが、画像ファイル自体は増えません。","src":0,"ref":"MyVisualArchiveApp.swift:641"},
+{"id":"FLD-003","cat":"FLD","title":"フォルダに画像をドラッグして分類する","desc":"左側のフォルダ名の上で画像を離すと、そのフォルダに追加されます。","src":0,"ref":"MyVisualArchiveApp.swift:2011"},
+{"id":"FLD-004","cat":"FLD","title":"お気に入りから直接フォルダに追加する","desc":"お気に入りの一覧からそのまま分類先にドラッグできます。","src":0,"ref":"MyVisualArchiveApp.swift:4079"},
+{"id":"FLD-005","cat":"FLD","title":"右クリックで分類先を選ぶ","desc":"画像をドラッグせずに、メニューからフォルダを選べます。","src":0,"ref":"MyVisualArchiveApp.swift:2727"},
+{"id":"FLD-006","cat":"FLD","title":"画像を分類から外す","desc":"分類先にあるリンクだけを消し、元のファイルは残します。","src":0,"ref":"MyVisualArchiveApp.swift:763"},
+{"id":"FLD-007","cat":"FLD","title":"1枚の画像を複数のフォルダに登録する","desc":"例えば同じ写真を「旅行」と「風景」の両方で見られます。","src":1},
+{"id":"FLD-008","cat":"FLD","title":"分類先に画像のコピーを作る","desc":"元の場所にも画像を残し、分類先に同じ画像をもう1つ保存します。","src":1},
+{"id":"FLD-009","cat":"FLD","title":"分類先に元のファイルを移動する","desc":"画像の保存場所を変えます。移動が終わると、元のフォルダには残りません。","src":1},
+{"id":"FLD-010","cat":"FLD","title":"分類先をFinderで開く","desc":"Imagloで作った分類フォルダをFinderで確認できます。","src":0,"ref":"MyVisualArchiveApp.swift:725"},
+{"id":"FLD-011","cat":"FLD","title":"フォルダの名前を変える","desc":"名前を変えても、中の画像は同じフォルダに残ります。","src":0,"ref":"MyVisualArchiveApp.swift:733"},
+{"id":"FLD-012","cat":"FLD","title":"フォルダごとに画像の枚数を表示する","desc":"左側のフォルダ名の横に、その中にある画像の枚数を表示します。","src":0,"ref":"MyVisualArchiveApp.swift:729"},
+{"id":"FLD-013","cat":"FLD","title":"人物ごとに画像を見る","desc":"「人物」タブで、写っている人ごとに画像をまとめて見られます。","src":0,"ref":"MyVisualArchiveApp.swift:4565"},
+{"id":"FLD-014","cat":"FLD","title":"自分で人物を登録する","desc":"名前を入力して、その人の画像をまとめる場所を作れます。","src":0,"ref":"MyVisualArchiveApp.swift:4158"},
+{"id":"FLD-015","cat":"FLD","title":"画像を残したまま人物の登録を解除する","desc":"「人物」タブから名前を外しても、画像は削除されません。","src":0,"ref":"MyVisualArchiveApp.swift:4221"},
+{"id":"FLD-016","cat":"FLD","title":"同じ人が写った画像を自動でまとめる","desc":"Macの中で顔の特徴を比べ、同じ人と思われる画像をまとめます。顔を中央に表示する機能とは別です。","src":0,"ref":"MyVisualArchiveApp.swift:575"},
+{"id":"FLD-017","cat":"FLD","title":"分類できたときは確認画面を出さない","desc":"フォルダに追加できたらそのまま作業を続けられます。失敗したときだけお知らせします。","src":1},
+{"id":"FIND-001","cat":"FIND","title":"説明文から画像を探す","desc":"画像と一緒に保存された文章に含まれる言葉で検索します。","src":0,"ref":"MyVisualArchiveApp.swift:3063"},
+{"id":"FIND-002","cat":"FIND","title":"ファイル名から画像を探す","desc":"名前の一部を入力して、該当する画像を絞り込めます。","src":1},
+{"id":"FIND-003","cat":"FIND","title":"お気に入りの中だけで検索する","desc":"星を付けた画像に限って検索できます。","src":0,"ref":"MyVisualArchiveApp.swift:4018"},
+{"id":"FIND-004","cat":"FIND","title":"ライブラリに保存した順で見る","desc":"撮影した日ではなく、ライブラリに追加した順に並べます。","src":0,"ref":"MyVisualArchiveApp.swift:3167"},
+{"id":"FIND-005","cat":"FIND","title":"新しい順と古い順を切り替える","desc":"日付の新しい画像から見るか、古い画像から見るかを選べます。","src":0,"ref":"MyVisualArchiveApp.swift:3167"},
+{"id":"FIND-006","cat":"FIND","title":"ファイル名の番号を数字の順に並べる","desc":"「画像1、画像10、画像2」ではなく、「画像1、画像2、画像10」の順で表示します。","src":1},
+{"id":"FIND-007","cat":"FIND","title":"自分で並べた順番に戻す","desc":"一度名前順や日付順に切り替えても、自分で並べた順番は消えません。","src":1},
+{"id":"FIND-008","cat":"FIND","title":"「すべての画像」の並びを「ダウンロード」にも反映する","desc":"両方の一覧にある画像は、どちらで見ても同じ順番で並びます。","src":1},
+{"id":"FIND-009","cat":"FIND","title":"右クリックで似た画像を探す","desc":"選んだ画像と見た目が似ている画像を、Macの中から探します。","src":0,"ref":"MyVisualArchiveApp.swift:2450"},
+{"id":"FIND-010","cat":"FIND","title":"2回目以降の類似画像検索を速くする","desc":"一度調べた画像の特徴をメモリに残し、次の検索に使います。","src":0,"ref":"MyVisualArchiveApp.swift:4426"},
+{"id":"FIND-011","cat":"FIND","title":"検索が終わる前に候補を見る","desc":"似た画像が見つかるたびに、検索結果を更新します。","src":0,"ref":"MyVisualArchiveApp.swift:4450"},
+{"id":"FIND-012","cat":"FIND","title":"期間を指定して探す","desc":"開始日と終了日を選んで、その期間の画像に絞り込めます。","src":2},
+{"id":"FIND-013","cat":"FIND","title":"画像の形で絞り込む","desc":"縦長、横長、正方形の中から、見たい形だけを選べます。","src":2},
+{"id":"FIND-014","cat":"FIND","title":"検索条件を保存する","desc":"よく使う条件を登録して、次回から入力し直さずに検索できます。","src":2},
+{"id":"OUT-001","cat":"OUT","title":"画像をコピーする","desc":"選んだ画像を、そのまま別のアプリに貼り付けられます。","src":0,"ref":"MyVisualArchiveApp.swift:1046"},
+{"id":"OUT-002","cat":"OUT","title":"コピーの成功を一時的に表示する","desc":"「コピーしました」と表示し、約2秒で元のボタンに戻します。","src":0,"ref":"MyVisualArchiveApp.swift:1855"},
+{"id":"OUT-003","cat":"OUT","title":"GIFをアニメーションのままコピーする","desc":"静止画に変換せず、元のGIFデータをコピーします。","src":0,"ref":"MyVisualArchiveApp.swift:1048"},
+{"id":"OUT-004","cat":"OUT","title":"画像の保存場所をFinderで確認する","desc":"Finderを開き、該当するファイルを選択した状態で表示します。","src":0,"ref":"MyVisualArchiveApp.swift:1041"},
+{"id":"OUT-005","cat":"OUT","title":"画像をブラウザにドラッグして添付する","desc":"チャットや投稿画面に画像をドロップできます。Imagloの並び順は変わりません。","src":0,"ref":"MyVisualArchiveApp.swift:1696"},
+{"id":"OUT-006","cat":"OUT","title":"ダウンロードした画像をFinderで別の場所に移す","desc":"別のフォルダにドラッグして移動が完了すると、ダウンロードフォルダからは消えます。","src":0,"ref":"MyVisualArchiveApp.swift:1791"},
+{"id":"OUT-007","cat":"OUT","title":"ほかのアプリにドラッグしても元の画像を残す","desc":"Finderを含め、外部へのドラッグでは常にコピーを渡します。元の場所からは移動しません。","src":1},
+{"id":"OUT-008","cat":"OUT","title":"複数の画像をまとめて添付する","desc":"何枚か選び、1回のドラッグで別のアプリに渡せます。","src":1},
+{"id":"OUT-009","cat":"OUT","title":"拡大した画像をそのままドラッグする","desc":"一覧に戻らずに、見ている画像をほかのアプリに渡せます。","src":0,"ref":"MyVisualArchiveApp.swift:3818"},
+{"id":"OUT-010","cat":"OUT","title":"Macの共有メニューを使う","desc":"画像を選んで、AirDropやメッセージなどの共有先に送れます。","src":2},
+{"id":"OUT-011","cat":"OUT","title":"画像を縮小して書き出す","desc":"元の画像を残したまま、添付しやすい小さな画像を作ります。","src":2},
+{"id":"OUT-012","cat":"OUT","title":"並べた順に番号を付けて書き出す","desc":"元のファイル名は変えず、コピーに「001」「002」のような番号を付けます。","src":2},
+{"id":"DUP-001","cat":"DUP","title":"重複した画像をまとめて見る","desc":"同じ画像が複数あるとき、どれとどれが同じかを専用の一覧で確認できます。","src":0,"ref":"ArchiveModels.swift:119"},
+{"id":"DUP-002","cat":"DUP","title":"すべての画素が一致する画像だけを重複とみなす","desc":"ファイル名や形式が違っても、画像の大きさと全ピクセルの色が同じなら重複と判定します。","src":0,"ref":"MyVisualArchiveApp.swift:1104"},
+{"id":"DUP-003","cat":"DUP","title":"アニメーションGIFを先頭の絵だけで判定しない","desc":"最初の1コマが同じでも、静止画や別のGIFと同じ画像だと決めつけません。","src":0,"ref":"MyVisualArchiveApp.swift:1194"},
+{"id":"DUP-004","cat":"DUP","title":"ほかの作業をしながら重複を調べる","desc":"重複の確認中も、画像を見たり整理したりできます。","src":0,"ref":"MyVisualArchiveApp.swift:885"},
+{"id":"DUP-005","cat":"DUP","title":"起動時に重複を自動で調べる","desc":"アプリを開くたびに、前回から変わった画像を確認します。","src":1},
+{"id":"DUP-006","cat":"DUP","title":"「重複項目」を開いたときに調べ直す","desc":"重複の一覧を開くたびに、その時点の画像で確認します。","src":0,"ref":"MyVisualArchiveApp.swift:60"},
+{"id":"DUP-007","cat":"DUP","title":"好きなタイミングで重複を調べ直す","desc":"ボタンを押して、もう一度画像を比較できます。","src":0,"ref":"MyVisualArchiveApp.swift:3094"},
+{"id":"DUP-008","cat":"DUP","title":"重複した画像を保存順に並べる","desc":"同じ画像の中で、どれを先に保存したかがわかります。","src":0,"ref":"MyVisualArchiveApp.swift:824"},
+{"id":"DUP-009","cat":"DUP","title":"同じ画像のうち1枚だけを残す","desc":"選んだグループの先頭の1枚を残し、ほかのファイルをゴミ箱に移します。","src":0,"ref":"MyVisualArchiveApp.swift:816"},
+{"id":"DUP-010","cat":"DUP","title":"すべての重複を一度に整理する","desc":"各グループの先頭の1枚ずつを残し、残りをまとめてゴミ箱に移します。","src":0,"ref":"MyVisualArchiveApp.swift:820"},
+{"id":"DUP-011","cat":"DUP","title":"削除の直前にもう一度画像を比べる","desc":"重複が見つかったあとに画像が変わっていたら、そのファイルは削除しません。","src":0,"ref":"MyVisualArchiveApp.swift:870"},
+{"id":"DUP-012","cat":"DUP","title":"どの画像を残すか自分で選ぶ","desc":"重複した画像のうち、保存場所や名前を見て残したいファイルを指定できます。","src":2},
+{"id":"MOV-001","cat":"MOV","title":"一覧でGIFを再生する","desc":"画像を開かなくても、一覧の中でアニメーションが動きます。","src":0,"ref":"MyVisualArchiveApp.swift:1871"},
+{"id":"MOV-002","cat":"MOV","title":"拡大したGIFを再生する","desc":"元の縦横比のまま、大きな画面でアニメーションを見られます。","src":0,"ref":"MyVisualArchiveApp.swift:3807"},
+{"id":"MOV-003","cat":"MOV","title":"画面から外れたGIFは再生を止める","desc":"スクロールして見えなくなったGIFは止め、表示されたら再生します。","src":1},
+{"id":"MOV-004","cat":"MOV","title":"動画だけをまとめて見る","desc":"「すべての動画」タブには静止画を表示しません。","src":0,"ref":"ArchiveModels.swift:114"},
+{"id":"MOV-005","cat":"MOV","title":"動画の内容を再生前に確認する","desc":"動画の1コマを一覧に表示します。","src":0,"ref":"MyVisualArchiveApp.swift:3350"},
+{"id":"MOV-006","cat":"MOV","title":"動画をほかのアプリにドラッグする","desc":"一覧の画像をドラッグすると、静止画ではなく動画ファイルを渡します。","src":0,"ref":"MyVisualArchiveApp.swift:1717"},
+{"id":"MOV-007","cat":"MOV","title":"動画を繰り返し再生する","desc":"最後まで再生したら、自動で最初に戻ります。","src":0,"ref":"MyVisualArchiveApp.swift:3382"},
+{"id":"MOV-008","cat":"MOV","title":"縦長の動画を大きく表示する","desc":"動画全体が画面に収まる範囲で、縦の長さをできるだけ大きくします。","src":1},
+{"id":"MOV-009","cat":"MOV","title":"動画から一定間隔で画像を切り出す","desc":"例えば1秒ごとに1枚ずつ、動画から静止画をまとめて保存します。","src":0,"ref":"MyVisualArchiveApp.swift:3404"},
+{"id":"MOV-010","cat":"MOV","title":"切り出す間隔を選択肢から選ぶ","desc":"よく使う秒数をボタンで選べます。","src":0,"ref":"MyVisualArchiveApp.swift:3586"},
+{"id":"MOV-011","cat":"MOV","title":"切り出す間隔を数字で入力する","desc":"選択肢にない秒数も、小数点以下まで指定できます。","src":0,"ref":"MyVisualArchiveApp.swift:3596"},
+{"id":"MOV-012","cat":"MOV","title":"保存する前に画像の枚数を確認する","desc":"動画の長さと指定した間隔から、何枚ほど作られるかを表示します。","src":0,"ref":"MyVisualArchiveApp.swift:3607"},
+{"id":"MOV-013","cat":"MOV","title":"切り出した画像をダウンロードフォルダに保存する","desc":"毎回保存先を指定しなくても、自動で保存します。","src":0,"ref":"MyVisualArchiveApp.swift:3480"},
+{"id":"MOV-014","cat":"MOV","title":"切り出しを途中で止める","desc":"キャンセルするまでに保存できた画像は残します。","src":0,"ref":"MyVisualArchiveApp.swift:3641"},
+{"id":"MOV-015","cat":"MOV","title":"動画から切り出した画像を別の一覧で見る","desc":"大量の静止画で普段の一覧が埋まらないように、専用の場所にまとめます。","src":0,"ref":"ArchiveModels.swift:115"},
+{"id":"MOV-016","cat":"MOV","title":"以前に切り出した画像もまとめる","desc":"すでに保存してある画像の中から、動画から切り出したものを探して専用の一覧に加えます。","src":0,"ref":"MyVisualArchiveApp.swift:1602"},
+{"id":"MOV-017","cat":"MOV","title":"動画の一部分だけを画像にする","desc":"開始と終了の時刻を選び、その区間だけ静止画を切り出します。","src":2},
+{"id":"UX-001","cat":"UX","title":"画像の処理をMacの中だけで行う","desc":"自分で共有した場合を除き、画像を外部のサーバーに送りません。","src":1},
+{"id":"UX-002","cat":"UX","title":"表示用の画像をディスクに保存しない","desc":"一覧を速く表示するための縮小画像はメモリだけに置き、アプリ専用のファイルを増やしません。","src":1},
+{"id":"UX-003","cat":"UX","title":"速くスクロールしている間は画質を下げる","desc":"スクロールの滑らかさを優先し、止まったら鮮明な画像に切り替えます。","src":1},
+{"id":"UX-004","cat":"UX","title":"スクロール直後に別の画像が開くのを防ぐ","desc":"クリックの途中でその場所の画像が入れ替わったら、別の画像を開かずに操作を中止します。","src":1},
+{"id":"UX-005","cat":"UX","title":"外付けドライブをつなぎ直しても並びを保つ","desc":"一時的に画像が見つからなくても、削除されたとみなさず並びや印を残します。","src":1},
+{"id":"UX-006","cat":"UX","title":"Macの設定に合わせて画面の動きを減らす","desc":"「視差効果を減らす」が有効なときは、画面切り替えなどのアニメーションを省きます。","src":1},
+{"id":"UX-007","cat":"UX","title":"キーボードだけで操作する","desc":"画像の選択から移動、画面を閉じる操作まで、マウスなしで行えます。","src":1},
+{"id":"UX-008","cat":"UX","title":"VoiceOverで操作する","desc":"画像の名前、選択中かどうか、ボタンの役割などを音声で確認できます。","src":1},
+{"id":"UX-009","cat":"UX","title":"元のファイルを変更する前に確認する","desc":"削除などを実行する前に対象と件数を示します。通常の並べ替えでは確認を求めません。","src":1},
+{"id":"UX-010","cat":"UX","title":"画像がない場合と読み込めない場合を区別する","desc":"フォルダが空なのか、アクセスできずに画像が見つからないのかを別のメッセージで伝えます。","src":1},
+{"id":"UX-011","cat":"UX","title":"履歴から戻りたい時点を選ぶ","desc":"何度も取り消しを繰り返さずに、複数の操作をまとめて元に戻せます。","src":2},
+{"id":"IDEA-001","cat":"IDEA","title":"一時的に画像をシャッフルする","desc":"自分で並べた順番を残したまま、ランダムな順で画像を眺められます。","src":1},
+{"id":"IDEA-002","cat":"IDEA","title":"シャッフルで見つけた画像を元の一覧で見る","desc":"並びを元に戻すときに、気に入った1枚を選択した状態で表示します。","src":1},
+{"id":"IDEA-003","cat":"IDEA","title":"去年の今日の画像を振り返る","desc":"去年やそれ以前の同じ月日に保存した画像をまとめて見られます。","src":1},
+{"id":"IDEA-004","cat":"IDEA","title":"似た画像を次々にたどる","desc":"検索結果の1枚から、さらに似た画像を探せます。前に見ていた画像にも戻れます。","src":1},
+{"id":"IDEA-005","cat":"IDEA","title":"画像だけを表示する","desc":"ツールバーを一時的に隠し、画面いっぱいに画像を表示します。","src":1},
+{"id":"IDEA-006","cat":"IDEA","title":"起動時に画像がふわっと現れる","desc":"最初の数枚だけを少しずつ表示します。スクロール中には繰り返しません。","src":1},
+{"id":"IDEA-007","cat":"IDEA","title":"選んだ画像がその場から大きくなる","desc":"一覧の画像が滑らかに拡大し、閉じると元の位置に戻ります。","src":1},
+{"id":"IDEA-008","cat":"IDEA","title":"毎日違う画像を数枚ずつ楽しむ","desc":"指定した場所からアプリが毎日数枚を選び、まとめて表示します。","src":2},
+{"id":"IDEA-009","cat":"IDEA","title":"色の近い画像を並べて見る","desc":"普段の並びを残したまま、似た色の画像が隣り合うように並べます。","src":2},
+{"id":"IDEA-010","cat":"IDEA","title":"2枚ずつ見比べて候補を絞る","desc":"気に入った方を選びながら、最後に候補だけを一覧にします。選ばなかった画像も削除しません。","src":2},
+{"id":"IDEA-011","cat":"IDEA","title":"いろいろな場所から画像を一時的に集める","desc":"別々のフォルダで選んだ画像を仮置きして、最後にまとめてほかのアプリに渡せます。","src":2},
+{"id":"IDEA-012","cat":"IDEA","title":"フォルダの表紙を自分で選ぶ","desc":"よく開くフォルダに、目印になる画像を1枚指定できます。","src":2}
 ]
 const $=id=>document.getElementById(id)
 const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+glyphs[name].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([key,v])=>key+'="'+v+'"').join(' ')+'/>').join('')+'</svg>'
 document.querySelectorAll('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon))
-const labels=['未決','Must','Should','Could',"Won't",'Redesign']
-const meaning=['未決','必須','推奨','将来','不要','再設計']
-const origin=['旧コード','要望・検討案','新規提案']
+const labels=['未決','Must','Should','Could',"Won't",'Redesign','わからない']
+const meaning=['未回答','必須','できれば欲しい','将来検討','不要','要見直し','わからない']
+const origin=['旧アプリ','要望・検討案','新規提案']
 const key='imaglo.feature-review.v1'
 const blank=()=>Object.fromEntries(items.map(x=>[x.id,{vote:0,note:''}]))
 let data=blank(),cat='',filter=-1,notesOnly=false,historyStack=[],timer,protectedStorage=false
@@ -375,7 +375,7 @@ function parse(obj){
   if(obj?.format!==key||!Array.isArray(obj.items)||obj.items.length!==items.length)throw Error()
   const out=blank(),seen=new Set()
   for(const row of obj.items){
-    if(!row||!Object.hasOwn(out,row.id)||seen.has(row.id)||typeof row.note!=='string'||!labels.includes(row.decision)||items.find(x=>x.id===row.id)?.title!==row.title)throw Error()
+    if(!row||!Object.hasOwn(out,row.id)||seen.has(row.id)||typeof row.note!=='string'||!labels.includes(row.decision)||typeof row.id!=='string')throw Error()
     seen.add(row.id)
     out[row.id]={vote:labels.indexOf(row.decision),note:row.note}
   }
@@ -404,7 +404,7 @@ try{
   save()
 }catch{protectedStorage=true;saved(false);toast('以前の保存を保護しています。JSONで書き出してください')}
 window.addEventListener('storage',e=>{
-  if(e.key===key){protectedStorage=true;saved(false);toast('別タブで変更がありました。JSONで退避してください')}
+  if(e.key===key){protectedStorage=true;saved(false);toast('別タブで変更がありました。JSONで書き出してください')}
 })
 function stats(){
   const count=labels.map((_,i)=>items.filter(x=>data[x.id].vote===i).length)
@@ -416,7 +416,7 @@ function stats(){
   $('mini').textContent='Imaglo  ・  '+done+' / '+items.length
   $('track').innerHTML=count.map((v,i)=>i?'<i data-v="'+i+'" style="width:'+v*100/items.length+'%"></i>':'').join('')
   const sc=$('statuses').scrollLeft
-  $('statuses').innerHTML=['すべて',...labels].map((name,i)=>'<button '+(i>1?'data-v="'+(i-1)+'"':'')+' data-filter="'+(i-1)+'" aria-pressed="'+(filter===i-1)+'" class="'+(filter===i-1?'active':'')+'">'+(i>1?'<i class="dot"></i>':'')+name+' <span>'+(i?count[i-1]:items.length)+'</span></button>').join('')
+  $('statuses').innerHTML=['すべて',...meaning].map((name,i)=>'<button '+(i>1?'data-v="'+(i-1)+'"':'')+' data-filter="'+(i-1)+'" aria-pressed="'+(filter===i-1)+'" class="'+(filter===i-1?'active':'')+'">'+(i>1?'<i class="dot"></i>':'')+name+' <span>'+(i?count[i-1]:items.length)+'</span></button>').join('')
   $('statuses').scrollLeft=sc
   for(const el of document.querySelectorAll('nav button')){
     let subset=items.filter(x=>!el.dataset.cat||x.cat===el.dataset.cat)
@@ -436,9 +436,9 @@ function row(x){
   a.id=x.id
   const d=data[x.id]
   a.innerHTML='<div><div class="flex meta"><code>'+x.id+'</code><span data-src="'+x.src+'" class="origin">'+origin[x.src]+'</span></div><h3>'+x.title+'</h3><p>'+x.desc+'</p></div>'+
-    '<div class="votes" role="group" aria-label="'+x.title+'">'+labels.slice(1).map((v,i)=>'<button data-v="'+(i+1)+'" aria-pressed="'+(d.vote===i+1)+'" title="'+meaning[i+1]+'"><b>'+v+'</b><small>'+meaning[i+1]+'</small></button>').join('')+'</div>'+
+    '<div class="votes" role="group" aria-label="'+x.title+'">'+labels.slice(1).map((v,i)=>'<button data-v="'+(i+1)+'" aria-pressed="'+(d.vote===i+1)+'" title="'+meaning[i+1]+'"><b>'+meaning[i+1]+'</b><small>'+(i===5?'Unsure':v)+'</small></button>').join('')+'</div>'+
     '<button class="note '+(d.note?'active':'')+'" aria-expanded="'+expanded.has(x.id)+'" aria-label="メモと出典" title="メモと出典">'+icon('NotebookPen')+'</button>'+
-    '<div class="detail" '+(expanded.has(x.id)?'':'hidden')+'><small>'+(x.ref?'旧コード参照：'+x.ref:x.src===1?'これまでの要望・設計上の検討案':'棚卸しで追加した新しい候補')+'</small><textarea aria-label="メモ" placeholder="判断の理由・変更したい点"></textarea></div>'
+    '<div class="detail" '+(expanded.has(x.id)?'':'hidden')+'><small>'+(x.ref?'旧アプリ参照：'+x.ref:x.src===1?'これまでの要望・設計上の検討案':'棚卸しで追加した新しい候補')+'</small><textarea aria-label="メモ" placeholder="わからない点や、変えたいところなど"></textarea></div>'
   const edit=a.querySelector('textarea'),note=a.querySelector('.note')
   edit.value=d.note
   edit.oninput=()=>{d.note=edit.value;note.classList.toggle('active',!!d.note);save()}
@@ -490,7 +490,7 @@ $('notes').onclick=()=>{notesOnly=!notesOnly;render(true)}
 $('clear').onclick=()=>{cat='';filter=-1;notesOnly=false;$('query').value=$('source').value='';render(true)}
 $('undo').onclick=()=>{
   const [id,vote]=historyStack.pop();data[id].vote=vote;save();render()
-  toast(id+' を「'+labels[vote]+'」に戻しました')
+  toast(id+' を「'+meaning[vote]+'」に戻しました')
 }
 const dlg=$('dialog')
 function show(title,html){
@@ -498,16 +498,16 @@ function show(title,html){
   dlg.querySelector('button').onclick=()=>dlg.close()
   dlg.showModal()
 }
-$('help').onclick=()=>show('判定ガイド','<p>同じ判定をもう一度選ぶと未決に戻ります。各行のメモから出典を確認できます。</p>'+
- labels.slice(1).map((x,i)=>'<p><i class="dot" data-v="'+(i+1)+'"></i> <b>'+x+'</b>　'+['必ず必要','できれば必要','将来の候補','今回は不要','必要だが仕様を再検討'][i]+'</p>').join('')+
- '<p>旧コードはソース上で対応箇所を確認したものです。実機での動作保証ではありません。相反する候補も別々に判定できます。</p><p>ブラウザやファイルの場所を変える前にはJSONで書き出してください。上の件数は全体の集計です。</p>')
+$('help').onclick=()=>show('判定ガイド','<p>同じボタンをもう一度押すと未回答に戻ります。「わからない」は回答済みとして数えます。</p>'+
+ labels.slice(1).map((x,i)=>'<p><i class="dot" data-v="'+(i+1)+'"></i> <b>'+x+'</b>　'+['必ず欲しい','できれば欲しい','今は必要ないが将来は検討したい','必要ない','欲しいが、使い方や仕様を変えたい','説明がわかりにくい、または今は判断できない'][i]+'</p>').join('')+
+ '<p>「旧アプリ」は以前のコードで確認できた機能です。各行のメモ欄で参照先を確認できます。</p><p>ブラウザやファイルの場所を変える前にはJSONで書き出してください。上の件数は全体の集計です。</p>')
 function download(ext,body,mime){
   const link=document.createElement('a'),url=URL.createObjectURL(new Blob([body],{type:mime}))
   link.href=url;link.download='Imaglo-review-'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'.'+ext
   link.click();setTimeout(()=>URL.revokeObjectURL(url),10000);dlg.close()
 }
 $('export').onclick=()=>{
-  show('判定を書き出す','<p>絞り込みに関係なく、未決を含む全項目とメモを保存します。</p><button id="json" class="primary">JSONで保存・再開用</button><button id="csv" class="plain">CSVで保存・一覧用</button>')
+  show('判定を書き出す','<p>絞り込みに関係なく、未回答を含むすべての項目とメモを保存します。</p><button id="json" class="primary">JSONで保存・再開用</button><button id="csv" class="plain">CSVで保存・一覧用</button>')
   $('json').onclick=()=>download('json',JSON.stringify(packet(),null,2),'application/json')
   $('csv').onclick=()=>{
     const quote=value=>'"'+String(value).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"'
@@ -522,7 +522,7 @@ $('file').onchange=async e=>{
   try{
     const next=parse(JSON.parse(await file.text()))
     const n=items.filter(x=>next[x.id].vote).length
-    show('判定を読み込む','<p>判定済み '+n+' 件。現在の判定とメモをすべて置き換えます。</p><button id="replace" class="primary">置き換える</button><button id="cancel">キャンセル</button>')
+    show('判定を読み込む','<p>回答済み '+n+' 件。現在の判定とメモをすべて置き換えます。</p><button id="replace" class="primary">置き換える</button><button id="cancel">キャンセル</button>')
     $('cancel').onclick=()=>dlg.close()
     $('replace').onclick=()=>{data=next;protectedStorage=false;historyStack=[];expanded.clear();save();dlg.close();$('clear').click()}
   }catch{toast('対応するレビューJSONではありません。判定は変更していません。')}
