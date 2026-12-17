@@ -16,3 +16,7 @@ xcuserdata/
 *.app/
 *.dSYM/
 *.xcarchive/
+
+# Local feature decisions and notes
+Imaglo-review*.json
+Imaglo-review*.csv
