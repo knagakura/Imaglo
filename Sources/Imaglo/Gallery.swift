@@ -1,0 +1,283 @@
+import SwiftUI
+import GalleryCore
+
+struct Gallery: View {
+    private let makeSession: () -> GallerySession
+    private let book: OrderBook?
+
+    init(folder: URL? = Gallery.initialFolder(from: .standard), library: Library = Library(),
+         catalog: GalleryCatalog = .shared, book: OrderBook? = nil,
+         recent: RecentFolders = .shared) {
+        self.book = book
+        makeSession = { GallerySession(folder: folder, library: library, catalog: catalog, recent: recent) }
+    }
+
+    static func initialFolder(from defaults: UserDefaults) -> URL? {
+        guard let path = defaults.string(forKey: "startupFolder"), path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    var body: some View {
+        // A WindowGroup can mount the same root value more than once.
+        GalleryBrowser(session: makeSession(), book: book ?? OrderBook())
+    }
+}
+
+private struct GalleryBrowser: View {
+    @State var session: GallerySession
+    @State var book: OrderBook
+    @State private var transfer = ImageTransfer()
+    @State private var preview: PreviewTarget?
+    @FocusState private var searching: Bool
+    @AppStorage("tileWidth") private var size = TileSize.medium
+    @AppStorage("squareCrop") private var square = false
+    @AppStorage("downloadsByDay") private var downloadsByDay = true
+    @Environment(\.undoManager) private var undoManager
+
+    private var rowMode: Binding<Bool> { session.grouping == .day ? $downloadsByDay : $session.byChat }
+    private var showsRows: Bool { session.grouping != nil && rowMode.wrappedValue && session.shuffle == nil }
+
+    private var actions: ImageActions {
+        ImageActions(marks: session.catalog.marks, transfer: transfer, mark: session.catalog.toggle)
+    }
+
+    private var shuffleActions: ImageActions {
+        var result = actions
+        result.showInGallery = { session.endShuffle(showing: $0) }
+        result.exitShuffle = { session.endShuffle() }
+        return result
+    }
+
+    private func showPreview(_ target: PreviewTarget) {
+        session.pull.cancel()
+        preview = target
+    }
+
+    private var atTop: Bool {
+        if showsRows { return session.rowsAtTop }
+        let position = session.shuffle == nil ? session.gridPosition : session.shufflePosition
+        guard let scroll = position.grid?.enclosingScrollView else { return true }
+        return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
+    }
+
+    private func refreshFromTop() {
+        guard !session.load.loading, preview == nil, atTop else { return }
+        session.refresh()
+    }
+
+    private func rowPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
+        guard showsRows, !session.load.loading else { return }
+        session.pull.receive(phase, dy: delta, atTop: session.rowsAtTop, refresh: refreshFromTop)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            browser(width: geometry.size.width)
+                .copyFeedback(transfer)
+                .sheet(item: $preview) { target in
+                    ImagePreview(target: target, actions: session.shuffle == nil ? actions : shuffleActions)
+                        .frame(width: max(240, geometry.size.width - 32),
+                               height: max(160, geometry.size.height - 64))
+                }
+        }
+        .frame(minWidth: 280, minHeight: 220)
+        .onChange(of: session.orderScope) { resetOrdering() }
+        .alert("画像の印を保存できませんでした", isPresented: Binding(
+            get: { session.catalog.error != nil }, set: { if !$0 { session.catalog.error = nil } }
+        )) { Button("OK") { session.catalog.error = nil } } message: { Text(session.catalog.error ?? "") }
+        .onChange(of: showsRows) { session.pull.cancel(); resetOrdering() }
+        .alert("並び順を保存できませんでした", isPresented: Binding(
+            get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
+        )) {
+            Button("再試行") { book.retry() }
+            Button("閉じる", role: .cancel) {}
+        } message: { Text(book.failure ?? "") }
+    }
+
+    private func resetOrdering() {
+        undoManager?.removeAllActions(withTarget: book)
+        book.sort = .manual
+    }
+
+    private var title: String {
+        if session.section != .folder { return session.section.rawValue }
+        return session.library.supportsChats(in: session.folder) ? "生成画像" : session.folder?.lastPathComponent ?? "Imaglo"
+    }
+
+    private var folderStart: FolderStart {
+        FolderStart(recent: session.recent, generatedRoot: session.library.generatedRoot, failure: session.load.failure,
+                    retry: session.refresh, choose: choose, open: session.openFolder)
+    }
+
+    private func browser(width: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if session.shuffle != nil {
+                    Button("元の並びに戻る", systemImage: "arrow.uturn.backward") { session.endShuffle() }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("元の並びに戻る")
+                    Button("もう一度", systemImage: "shuffle", action: session.draw)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("もう一度").disabled(session.candidates.count < 2)
+                } else if session.searchPresented {
+                    TextField("ファイル名を検索", text: $session.searchText)
+                        .textFieldStyle(.roundedBorder).focused($searching)
+                        .onAppear { searching = true }
+                        .onExitCommand(perform: session.closeSearch)
+                    Button("閉じる", systemImage: "xmark.circle.fill", action: session.closeSearch)
+                        .labelStyle(.iconOnly).buttonStyle(.plain).help("検索を終了")
+                } else {
+                    GalleryLocations(session: session, rowMode: rowMode, choose: choose)
+                }
+                if !session.searchPresented { Spacer(minLength: 0) }
+                ViewControls(size: $size, square: $square, showingRows: showsRows, compact: width < 560)
+                    .layoutPriority(1)
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
+            Group {
+                if session.showsStart {
+                    folderStart
+                } else if session.load.initial && session.load.loading {
+                    ProgressView()
+                } else if session.load.initial, let error = session.load.failure {
+                    ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
+                } else {
+                    ZStack {
+                        if session.grouping != .day || !showsRows {
+                            OrderedGrid(book: book, section: session.section, actions: actions,
+                                        matches: session.matches, filtering: !session.searchText.isEmpty,
+                                        scope: session.orderScope,
+                                        files: session.files, size: size, square: square,
+                                        position: session.gridPosition, preview: showPreview,
+                                        allowsPlayback: !showsRows && session.shuffle == nil && preview == nil,
+                                        snapshot: session.load.displayed)
+                                .opacity(showsRows || session.shuffle != nil ? 0 : 1)
+                                .allowsHitTesting(!showsRows && session.shuffle == nil)
+                                .accessibilityHidden(showsRows || session.shuffle != nil)
+                        }
+                        if let shuffle = session.shuffle {
+                            CollectionGrid(files: shuffle.files, size: size, square: square,
+                                           position: session.shufflePosition, preview: showPreview, actions: shuffleActions,
+                                           canReorder: false, allowsPlayback: preview == nil,
+                                           snapshot: session.load.displayed, commit: { _ in })
+                                .id(shuffle.id)
+                                .task { session.shufflePosition.focus() }
+                                .onChange(of: session.candidates, initial: true) { _, available in
+                                    session.keepShuffledFiles(available)
+                                }
+                        }
+                        if session.grouping == .chat || showsRows {
+                            rowList.opacity(showsRows ? 1 : 0).allowsHitTesting(showsRows).accessibilityHidden(!showsRows)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PullRegion(pull: session.pull, atTop: { !session.load.loading && atTop }, refresh: refreshFromTop))
+                    .overlay(alignment: .top) { PullIndicator(pull: session.pull, load: session.load, retry: session.refresh) }
+                    .id(session.orderScope)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle(title)
+        .toolbar {
+            if session.section.hasSourcePicker { MediaSourceMenu(session: session).disabled(session.shuffle != nil) }
+            Button("フォルダを開く", systemImage: "folder", action: choose)
+                .keyboardShortcut("o")
+            if !session.showsStart && !session.recent.folders.isEmpty { folderStart.menu }
+            Button("検索", systemImage: "magnifyingglass") {
+                session.beginSearch()
+                searching = true
+            }.keyboardShortcut("f").disabled(session.shuffle != nil || (session.section == .folder && session.folder == nil))
+            Menu("並び順", systemImage: "arrow.up.arrow.down") {
+                Picker("並び順", selection: $book.sort) {
+                    ForEach(GallerySort.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.inline)
+                Divider()
+                Button("シャッフル", systemImage: "shuffle", action: session.draw)
+                    .disabled(showsRows || session.searchPresented || session.section == .hidden || session.candidates.count < 2)
+            }.help("並び順: " + book.sort.rawValue).disabled(session.shuffle != nil || session.load.initial)
+            Button("再読み込み", systemImage: "arrow.clockwise", action: session.refresh)
+                .keyboardShortcut("r").disabled(session.load.loading || (session.section == .folder && session.folder == nil))
+        }
+        .task(id: session.query) { [query = session.query] in
+            await session.search(query)
+        }
+        .task(id: session.load.request) { [request = session.load.request] in
+            await session.loadContent(for: request)
+        }
+    }
+
+    @ViewBuilder private var rowList: some View {
+        let visibleRows = session.visibleRows
+        if visibleRows.isEmpty {
+            ContentUnavailableView(session.section.emptyMessage(filtered: session.matches != nil), systemImage: "photo")
+                .onAppear { session.rowsAtTop = true }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(visibleRows) { row in
+                        VStack(alignment: .leading) {
+                            rowTitle(row.id)
+                            OrderedGrid(book: book, section: .folder, actions: actions,
+                                        matches: session.matches, filtering: !session.searchText.isEmpty,
+                                        scope: row.id.orderScope, files: row.images, size: size, square: square,
+                                        horizontal: true, position: session.rowPositions[row.id] ?? ScrollOffset(),
+                                        preview: showPreview, chatPull: rowPull, allowsPlayback: showsRows && preview == nil,
+                                        snapshot: session.load.displayed)
+                                .frame(height: CGFloat(size.rawValue) + 16)
+                        }
+                        .padding(.horizontal, 12)
+                        .containerRelativeFrame(.horizontal, alignment: .leading)
+                    }
+                }.scrollTargetLayout().padding(.top, 4)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
+                } action: { session.rowsAtTop = $0 }
+            }.scrollPosition(id: $session.topRow, anchor: .top)
+                .scrollBounceBehavior(.always, axes: .vertical)
+        }
+    }
+
+    @ViewBuilder private func rowTitle(_ id: GalleryRowID) -> some View {
+        switch id {
+        case .chat(let url):
+            ChatRowTitle(title: url == session.folder ? "直下の画像" : url.lastPathComponent)
+        case .day(let day):
+            Group {
+                if let day {
+                    Text(day, format: .dateTime.year().month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP")))
+                } else {
+                    Text("日付不明")
+                }
+            }
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func choose() {
+        if let url = FolderPicker.choose() { session.openFolder(url) }
+    }
+}
+
+extension GalleryRowID {
+    var orderScope: String {
+        switch self {
+        case .chat(let url): "chat:" + url.path
+        case .day(let day): "downloads:day:" + (day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown")
+        }
+    }
+}
+
+struct ChatRowTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(title)
+    }
+}

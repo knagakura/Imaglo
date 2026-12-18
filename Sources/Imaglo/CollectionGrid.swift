@@ -466,6 +466,8 @@ struct CollectionGrid: NSViewRepresentable {
     var point = NSPoint.zero
     weak var grid: GalleryCollectionView?
 
+    var displayedFiles: [URL]? { (grid?.dataSource as? CollectionGrid.Source)?.model.files }
+
     func focus(_ url: URL? = nil) {
         guard let grid else { return }
         grid.window?.makeFirstResponder(grid)
