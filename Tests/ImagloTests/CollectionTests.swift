@@ -32,6 +32,10 @@ private final class Items: NSObject, NSCollectionViewDataSource {
     let escape = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
         modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
         characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+    first.beginReorder(number: 7, indices: [1, 3])
+    first.keyDown(with: escape)
+    #expect(first.selectionIndexPaths.count == 2)
+    #expect(!first.finishReorder(number: 7, at: .zero))
     first.keyDown(with: escape)
     #expect(first.selectionIndexPaths.isEmpty)
     first.keyDown(with: escape)
@@ -46,8 +50,9 @@ private final class Items: NSObject, NSCollectionViewDataSource {
 func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) throws {
     _ = NSApplication.shared
     let files = (0..<120).map { URL.temporaryDirectory.appendingPathComponent("test-\($0).png") }
+    var commits: [[URL]] = []
     var model = CollectionGrid(files: files, size: .tiny, square: square,
-                               horizontal: horizontal, commit: { _ in })
+                               horizontal: horizontal, commit: { commits.append($0) })
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
     scroll.frame = CGRect(x: 0, y: 0, width: 620, height: horizontal ? 100 : 480)
@@ -60,7 +65,9 @@ func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) thr
     scroll.reflectScrolledClipView(scroll.contentView)
     grid.layoutSubtreeIfNeeded()
     #expect(scroll.contentView.bounds.origin != .zero)
-    let base = try #require(grid.indexPathsForVisibleItems().map(\.item).min())
+    let fullyVisible = grid.visibleItems().filter { grid.visibleRect.contains($0.view.frame) }
+    let indices = fullyVisible.compactMap { grid.indexPath(for: $0)?.item }
+    let base = try #require(indices.min())
     func path(_ i: Int) -> IndexPath { IndexPath(item: base + i, section: 0) }
     let stationary = try #require(grid.item(at: path(0)))
     let moved = try #require(grid.item(at: path(1)) as? Tile)
@@ -70,7 +77,19 @@ func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) thr
     moved.show(files[base + 1], square: square, thumbnail: image) { _, _ in }
     grid.selectionIndexPaths = [path(1), path(3)]
     let origin = scroll.contentView.bounds.origin
-    let reordered = ManualOrder.move(files, selected: [base + 1, base + 3], before: base + 5)
+    let frame = try #require(grid.item(at: path(4))).view.frame.intersection(grid.visibleRect)
+    let after = CGPoint(x: frame.maxX - 2, y: frame.midY)
+    grid.beginReorder(number: 1, indices: [base + 1, base + 3])
+    grid.endReorder(number: 0)
+    #expect(!grid.finishReorder(number: 0, at: after))
+    #expect(grid.finishReorder(number: 1, at: after))
+    #expect(!grid.finishReorder(number: 1, at: after))
+    #expect(commits.count == 1)
+    let reordered = try #require(commits.first)
+    #expect(Array(reordered[base...base + 4]) == [0, 2, 4, 1, 3].map { files[base + $0] })
+    grid.beginReorder(number: 2, indices: [base])
+    #expect(!grid.finishReorder(number: 2, at: CGPoint(x: -1, y: -1)))
+    #expect(commits.count == 1)
     model = CollectionGrid(files: reordered, size: .tiny, square: square,
                            horizontal: horizontal, commit: { _ in })
     source.update(model, in: scroll)

@@ -3,8 +3,89 @@ import GalleryCore
 import QuickLookThumbnailing
 
 final class GalleryCollectionView: NSCollectionView {
+    private var drag: (number: Int, indices: IndexSet)?
+    private let insertionLine = CALayer()
+
+    func beginReorder(number: Int, indices: IndexSet) {
+        endReorder()
+        drag = (number, indices)
+    }
+
+    func endReorder(number: Int? = nil) {
+        if let number, number != drag?.number { return }
+        drag = nil
+        insertionLine.removeFromSuperlayer()
+    }
+
+    private func target(at point: CGPoint) -> (index: Int, line: CGRect)? {
+        guard visibleRect.contains(point) else { return nil }
+        // Prefer the cell under the pointer, including the nearest edge in a gutter.
+        var nearest: (distance: CGFloat, index: Int, line: CGRect)?
+        for item in visibleItems() {
+            guard let index = indexPath(for: item)?.item else { continue }
+            let frame = item.view.frame
+            let dx = max(0, frame.minX - point.x, point.x - frame.maxX)
+            let dy = max(0, frame.minY - point.y, point.y - frame.maxY)
+            let distance = dx * dx + dy * dy
+            if let nearest, nearest.distance <= distance { continue }
+            let after = point.x >= frame.midX
+            let x = after ? frame.maxX - 3 : frame.minX
+            nearest = (distance, index + (after ? 1 : 0),
+                       CGRect(x: x, y: frame.minY, width: 3, height: frame.height))
+        }
+        guard let nearest else { return nil }
+        return (nearest.index, nearest.line)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingUpdated(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard drag?.number == sender.draggingSequenceNumber else { return [] }
+        if let event = NSApp.currentEvent, event.type == .leftMouseDragged,
+           event.window === window { autoscroll(with: event) }
+        guard let target = target(at: convert(sender.draggingLocation, from: nil)) else {
+            insertionLine.removeFromSuperlayer()
+            return []
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        insertionLine.backgroundColor = NSColor.controlAccentColor.cgColor
+        insertionLine.frame = target.line
+        insertionLine.zPosition = 1
+        if insertionLine.superlayer == nil { layer?.addSublayer(insertionLine) }
+        CATransaction.commit()
+        return .move
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        if let sender, sender.draggingSequenceNumber != drag?.number { return }
+        insertionLine.removeFromSuperlayer()
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        drag?.number == sender.draggingSequenceNumber
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        finishReorder(number: sender.draggingSequenceNumber, at: convert(sender.draggingLocation, from: nil))
+    }
+
+    func finishReorder(number: Int, at point: CGPoint) -> Bool {
+        guard let drag, drag.number == number else { return false }
+        defer { endReorder() }
+        guard let target = target(at: point), let source = dataSource as? CollectionGrid.Source else { return false }
+        let files = source.model.files
+        let result = ManualOrder.move(files, selected: drag.indices, before: target.index)
+        if result != files { source.model.commit(result) }
+        return true
+    }
+
     override func cancelOperation(_ sender: Any?) {
-        if !selectionIndexPaths.isEmpty {
+        if drag != nil {
+            endReorder()
+        } else if !selectionIndexPaths.isEmpty {
             deselectAll(sender)
         }
     }
@@ -48,6 +129,7 @@ struct CollectionGrid: NSViewRepresentable {
         grid.autoresizingMask = horizontal ? [.height] : [.width]
         grid.collectionViewLayout = makeLayout()
         grid.register(Tile.self, forItemWithIdentifier: Tile.key)
+        grid.wantsLayer = true
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
         grid.registerForDraggedTypes([.fileURL])
@@ -63,7 +145,8 @@ struct CollectionGrid: NSViewRepresentable {
         if (scroll as? RestoringScrollView)?.restore == nil {
             coordinator.model.position.point = scroll.contentView.bounds.origin
         }
-        if let grid = scroll.documentView as? NSCollectionView {
+        if let grid = scroll.documentView as? GalleryCollectionView {
+            grid.endReorder()
             for case let tile as Tile in grid.visibleItems() { tile.clear() }
         }
     }
@@ -94,6 +177,7 @@ struct CollectionGrid: NSViewRepresentable {
             if previous.files == next.files {
                 model = next
             } else {
+                (grid as? GalleryCollectionView)?.endReorder()
                 let selected = Set(grid.selectionIndexPaths.compactMap {
                     previous.files.indices.contains($0.item) ? previous.files[$0.item] : nil
                 })
@@ -140,8 +224,6 @@ struct CollectionGrid: NSViewRepresentable {
             }
         }
 
-        private var dragging = IndexSet()
-
         func collectionView(_ grid: NSCollectionView, canDragItemsAt paths: Set<IndexPath>,
                             with event: NSEvent) -> Bool {
             !paths.isEmpty && paths.allSatisfy { model.files.indices.contains($0.item) }
@@ -153,33 +235,13 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, draggingSession session: NSDraggingSession,
                             willBeginAt point: NSPoint, forItemsAt paths: Set<IndexPath>) {
-            dragging = IndexSet(paths.map(\.item))
+            (grid as? GalleryCollectionView)?.beginReorder(number: session.draggingSequenceNumber,
+                                                          indices: IndexSet(paths.map(\.item)))
         }
 
         func collectionView(_ grid: NSCollectionView, draggingSession session: NSDraggingSession,
                             endedAt point: NSPoint, dragOperation operation: NSDragOperation) {
-            dragging.removeAll()
-        }
-
-        func collectionView(_ grid: NSCollectionView, validateDrop info: NSDraggingInfo,
-                            proposedIndexPath path: AutoreleasingUnsafeMutablePointer<NSIndexPath>,
-                            dropOperation operation: UnsafeMutablePointer<NSCollectionView.DropOperation>) -> NSDragOperation {
-            guard info.draggingSource as? NSCollectionView === grid, !dragging.isEmpty else { return [] }
-            let point = grid.convert(info.draggingLocation, from: nil)
-            if let index = grid.indexPathForItem(at: point), let item = grid.item(at: index) {
-                let offset = point.x < item.view.frame.midX ? 0 : 1
-                path.pointee = IndexPath(item: index.item + offset, section: 0) as NSIndexPath
-            }
-            operation.pointee = .before
-            return .move
-        }
-
-        func collectionView(_ grid: NSCollectionView, acceptDrop info: NSDraggingInfo,
-                            indexPath: IndexPath, dropOperation: NSCollectionView.DropOperation) -> Bool {
-            guard info.draggingSource as? NSCollectionView === grid, !dragging.isEmpty else { return false }
-            let result = ManualOrder.move(model.files, selected: dragging, before: indexPath.item)
-            if result != model.files { model.commit(result) }
-            return true
+            (grid as? GalleryCollectionView)?.endReorder(number: session.draggingSequenceNumber)
         }
 
         func collectionView(_ grid: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
