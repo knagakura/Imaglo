@@ -18,10 +18,16 @@ struct ImagloApp: App {
 }
 
 struct Gallery: View {
+    @AppStorage("startupFolder") private var startupFolder = ""
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
     @State private var library = Library()
-    @State private var folder: URL? = .downloadsDirectory
+    @State private var folder: URL? = initialFolder(from: .standard)
+
+    static func initialFolder(from defaults: UserDefaults) -> URL? {
+        guard let path = defaults.string(forKey: "startupFolder"), path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
     @State private var files: [URL] = []
     @State private var error: String?
     @State private var completed: UUID?
@@ -78,10 +84,18 @@ struct Gallery: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 280, maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
-        .navigationTitle(folder?.lastPathComponent ?? "Imaglo")
+        .navigationTitle(library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo")
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
+            if let folder {
+                let pinned = startupFolder == folder.path
+                let label = pinned ? "起動時のフォルダ指定を解除" : "起動時にこのフォルダを開く"
+                Button(label, systemImage: pinned ? "house.fill" : "house") {
+                    startupFolder = pinned ? "" : folder.path
+                }
+                .help(label)
+            }
             Picker("サイズ", selection: $size) {
                 ForEach(TileSize.allCases, id: \.self) { value in
                     Text("\(value.rawValue) pt").tag(value)
