@@ -2,6 +2,22 @@ import SwiftUI
 import GalleryCore
 import QuickLookThumbnailing
 
+final class GalleryCollectionView: NSCollectionView {
+    override func cancelOperation(_ sender: Any?) {
+        if !selectionIndexPaths.isEmpty {
+            deselectAll(sender)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            cancelOperation(self)
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+}
+
 struct CollectionGrid: NSViewRepresentable {
     let files: [URL]
     let size: TileSize
@@ -24,7 +40,7 @@ struct CollectionGrid: NSViewRepresentable {
         scroll.hasVerticalScroller = !horizontal
         scroll.hasHorizontalScroller = horizontal
         scroll.restore = position.point
-        let grid = NSCollectionView(frame: scroll.contentView.bounds)
+        let grid = GalleryCollectionView(frame: scroll.contentView.bounds)
         grid.autoresizingMask = horizontal ? [.height] : [.width]
         grid.collectionViewLayout = makeLayout()
         grid.register(Tile.self, forItemWithIdentifier: Tile.key)

@@ -8,6 +8,7 @@ let package = Package(
         .target(name: "GalleryCore"),
         .executableTarget(name: "Imaglo", dependencies: ["GalleryCore"],
                           resources: [.copy("Tuna.icns")]),
-        .testTarget(name: "GalleryCoreTests", dependencies: ["GalleryCore"])
+        .testTarget(name: "GalleryCoreTests", dependencies: ["GalleryCore"]),
+        .testTarget(name: "ImagloTests", dependencies: ["Imaglo"])
     ]
 )
