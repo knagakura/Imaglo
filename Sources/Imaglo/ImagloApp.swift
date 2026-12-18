@@ -26,6 +26,12 @@ private enum Location: Hashable {
 struct Gallery: View {
     private let catalog = GalleryCatalog.shared
     @State private var section: GallerySection = .folder
+    @State private var searchPresented = false
+    @State private var searchText = ""
+    @State private var matches: Set<URL>?
+    @FocusState private var searching: Bool
+    private var sourceFiles: [URL] { section == .folder ? files : section.members(catalog.marks) }
+    private var query: GalleryQuery { GalleryQuery(searchText, files: sourceFiles) }
     private var actions: ImageActions {
         ImageActions(marks: catalog.marks, mark: catalog.toggle)
     }
@@ -84,6 +90,12 @@ struct Gallery: View {
         book.sort = .manual
     }
 
+    private func closeSearch() {
+        searchPresented = false
+        searchText = ""
+        matches = nil
+    }
+
     private var locationPicker: some View {
         Picker("場所", selection: Binding<Location>(
             get: { section == .folder ? .folder(folder) : .album(section) },
@@ -122,11 +134,20 @@ struct Gallery: View {
     private var browser: some View {
         VStack(spacing: 8) {
             HStack {
-                ViewThatFits(in: .horizontal) {
-                    locationPicker.pickerStyle(.segmented).fixedSize()
-                    locationPicker.pickerStyle(.menu).frame(maxWidth: .infinity)
+                if searchPresented {
+                    TextField("ファイル名を検索", text: $searchText)
+                        .textFieldStyle(.roundedBorder).focused($searching)
+                        .onAppear { searching = true }
+                        .onExitCommand(perform: closeSearch)
+                    Button("閉じる", systemImage: "xmark.circle.fill", action: closeSearch)
+                        .labelStyle(.iconOnly).buttonStyle(.plain).help("検索を終了")
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        locationPicker.pickerStyle(.segmented).fixedSize()
+                        locationPicker.pickerStyle(.menu).frame(maxWidth: .infinity)
+                    }
+                    if section == .folder && library.supportsChats(in: folder) { chatPicker }
                 }
-                if section == .folder && library.supportsChats(in: folder) { chatPicker }
             }.padding(.horizontal, 12).padding(.top, 8)
             Group {
                 if completed != revision {
@@ -137,10 +158,10 @@ struct Gallery: View {
                     Button("フォルダを開く…", action: choose)
                 } else {
                     ZStack {
-                        let urls = section == .folder ? files : section.members(catalog.marks)
                         OrderedGrid(book: book, section: section, actions: actions,
+                                    matches: matches, filtering: !searchText.isEmpty,
                                     scope: section == .folder ? "folder:" + (folder?.path ?? "") : "album:" + section.symbol,
-                                    files: urls, size: size, square: square, position: gridPosition, preview: showPreview)
+                                    files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview)
                             .opacity(byChat ? 0 : 1).allowsHitTesting(!byChat).accessibilityHidden(byChat)
                         if section == .folder && library.supportsChats(in: folder) {
                             chatList.opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
@@ -156,6 +177,17 @@ struct Gallery: View {
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
+            Button("検索", systemImage: "magnifyingglass") {
+                searchPresented = true
+                searching = true
+            }.keyboardShortcut("f").disabled(section == .folder && folder == nil)
+            Menu("並び順", systemImage: "arrow.up.arrow.down") {
+                Picker("並び順", selection: $book.sort) {
+                    ForEach(GallerySort.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.inline)
+            }.help("並び順: " + book.sort.rawValue)
             Picker("サイズ", selection: $size) {
                 ForEach(TileSize.allCases, id: \.self) { value in
                     Text("\(value.rawValue) pt").tag(value)
@@ -172,6 +204,12 @@ struct Gallery: View {
             }
             Button("再読み込み", systemImage: "arrow.clockwise") { revision = UUID() }
                 .keyboardShortcut("r").disabled(section == .folder && folder == nil)
+        }
+        .task(id: query) { [query] in
+            if !query.text.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            guard !Task.isCancelled else { return }
+            let next = try? await query.matches()
+            if !Task.isCancelled { matches = next }
         }
         .task(id: revision) { [revision, folder, section] in
             rows = nil
@@ -201,17 +239,19 @@ struct Gallery: View {
     @ViewBuilder private var chatList: some View {
         if let rows {
             let rows = rows.filter { row in
-                row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true }
+                row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false }
             }
             if rows.isEmpty {
-                ContentUnavailableView("画像がありません", systemImage: "photo")
+                ContentUnavailableView(matches == nil ? "画像がありません" : "該当する画像がありません", systemImage: "photo")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(rows) { row in
                             VStack(alignment: .leading) {
                                 ChatRowTitle(title: row.id == folder ? "直下の画像" : row.id.lastPathComponent)
-                                OrderedGrid(book: book, section: .folder, actions: actions, scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
+                                OrderedGrid(book: book, section: .folder, actions: actions,
+                                            matches: matches, filtering: !searchText.isEmpty,
+                                            scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
                                             preview: showPreview)
                                     .frame(height: CGFloat(size.rawValue) + 16)
@@ -261,6 +301,8 @@ private struct OrderedGrid: View {
     let book: OrderBook
     let section: GallerySection
     let actions: ImageActions
+    let matches: Set<URL>?
+    let filtering: Bool
     let scope: String
     let files: [URL]
     let size: TileSize
@@ -270,16 +312,34 @@ private struct OrderedGrid: View {
     let preview: (URL) -> Void
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
+    @State private var named: [URL] = []
+
+    private struct Load: Equatable {
+        let urls: [URL]
+        let byName: Bool
+    }
+
+    private func sorted(_ list: ImageOrder) -> [URL] {
+        switch book.sort {
+        case .manual: list.manual
+        case .newest: list.newest
+        case .name: named.isEmpty ? list.manual : named
+        }
+    }
 
     var body: some View {
         Group {
             if let order {
-                let visible = order.manual.filter { section.includes(actions.marks.flags[$0] ?? []) }
+                let visible = sorted(order).filter {
+                    section.includes(actions.marks.flags[$0] ?? []) && matches?.contains($0) != false
+                }
                 if visible.isEmpty {
-                    ContentUnavailableView("画像がありません", systemImage: section.symbol)
+                    ContentUnavailableView(matches == nil ? "画像がありません" : "該当する画像がありません",
+                                           systemImage: section.symbol)
                 } else {
                     CollectionGrid(files: visible, size: size, square: square,
-                                   horizontal: horizontal, position: position, preview: preview, actions: actions) { next in
+                                   horizontal: horizontal, position: position, preview: preview,
+                                   actions: actions, canReorder: !filtering && matches == nil) { next in
                         book.move(next, in: order, undo: undoManager)
                     }
                 }
@@ -287,9 +347,14 @@ private struct OrderedGrid: View {
                 ProgressView()
             }
         }
-        .task(id: files) {
+        .task(id: Load(urls: files, byName: book.sort == .name)) {
+            let names = book.sort == .name ? await GalleryQuery.byName(files) : []
+            guard !Task.isCancelled else { return }
             let loaded = await book.load(files, scope: scope)
-            if !Task.isCancelled { order = loaded }
+            if !Task.isCancelled {
+                named = names
+                order = loaded
+            }
         }
     }
 }

@@ -214,4 +214,13 @@ func dragCallbacksCommitOnlyTheActiveDrop(horizontal: Bool, square: Bool) throws
     #expect(!grid.prepareForDragOperation(drag))
     #expect(!grid.performDragOperation(drag))
     #expect(commits.count == 2)
+
+    var filtered = replacement
+    filtered.canReorder = false
+    source.update(filtered, in: scroll)
+    grid.beginReorder(number: 17, indices: [1])
+    #expect(!grid.finishReorder(number: 17, at: before))
+    let export = source.collectionView(grid, pasteboardWriterForItemAt: path(1)) as? NSURL
+    #expect(export == replacement.files[1] as NSURL)
+    #expect(commits.count == 2)
 }

@@ -8,6 +8,7 @@ final class GalleryCollectionView: NSCollectionView {
 
     func beginReorder(number: Int, indices: IndexSet) {
         endReorder()
+        guard (dataSource as? CollectionGrid.Source)?.model.canReorder != false else { return }
         drag = (number, indices)
     }
 
@@ -75,7 +76,8 @@ final class GalleryCollectionView: NSCollectionView {
     func finishReorder(number: Int, at point: CGPoint) -> Bool {
         guard let drag, drag.number == number else { return false }
         defer { endReorder() }
-        guard let target = target(at: point), let source = dataSource as? CollectionGrid.Source else { return false }
+        guard let target = target(at: point), let source = dataSource as? CollectionGrid.Source,
+              source.model.canReorder else { return false }
         let files = source.model.files
         let result = ManualOrder.move(files, selected: drag.indices, before: target.index)
         if result != files { source.model.commit(result) }
@@ -159,6 +161,7 @@ struct CollectionGrid: NSViewRepresentable {
     var position = ScrollOffset()
     var preview: (URL) -> Void = { _ in }
     var actions = ImageActions()
+    var canReorder = true
     let commit: ([URL]) -> Void
 
     private var rowSpacing: CGFloat { square ? 10 : 8 }
@@ -238,6 +241,7 @@ struct CollectionGrid: NSViewRepresentable {
         func update(_ next: CollectionGrid, in scroll: NSScrollView) {
             guard let grid = scroll.documentView as? NSCollectionView else { return }
             let previous = model
+            if previous.canReorder && !next.canReorder { (grid as? GalleryCollectionView)?.endReorder() }
             if previous.files == next.files {
                 model = next
             } else {
