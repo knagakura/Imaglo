@@ -12,4 +12,6 @@ import Testing
     #expect(Gallery.initialFolder(from: defaults) == dir)
     defaults.set("", forKey: "startupFolder")
     #expect(Gallery.initialFolder(from: defaults) == nil)
+    defaults.set("relative", forKey: "startupFolder")
+    #expect(Gallery.initialFolder(from: defaults) == nil)
 }

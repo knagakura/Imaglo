@@ -59,7 +59,7 @@ swift run Imaglo
 
 The first run builds the app before opening a window. By default, Imaglo starts with a folder picker button (`フォルダを開く…`), not a preloaded gallery. Press <kbd>⌘O</kbd> and choose a folder with images directly inside it.
 
-To open the same folder on the next launch, click the **house icon** in the toolbar. Click it again to clear the preference.
+To choose a startup folder, open **Imaglo → Settings** (<kbd>⌘,</kbd>) and click **フォルダを選択…**. Choose **指定を解除** to start without a folder.
 
 <details>
 <summary>Check that reordering works</summary>

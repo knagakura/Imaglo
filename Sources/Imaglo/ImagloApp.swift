@@ -14,11 +14,11 @@ struct ImagloApp: App {
                 }
             }
         }
+        Settings { GallerySettings() }
     }
 }
 
 struct Gallery: View {
-    @AppStorage("startupFolder") private var startupFolder = ""
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
     @State private var library = Library()
@@ -106,14 +106,6 @@ struct Gallery: View {
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
-            if let folder {
-                let pinned = startupFolder == folder.path
-                let label = pinned ? "起動時のフォルダ指定を解除" : "起動時にこのフォルダを開く"
-                Button(label, systemImage: pinned ? "house.fill" : "house") {
-                    startupFolder = pinned ? "" : folder.path
-                }
-                .help(label)
-            }
             Picker("サイズ", selection: $size) {
                 ForEach(TileSize.allCases, id: \.self) { value in
                     Text("\(value.rawValue) pt").tag(value)
@@ -178,10 +170,7 @@ struct Gallery: View {
     }
 
     private func choose() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        if panel.runModal() == .OK, let url = panel.url { openFolder(url) }
+        if let url = FolderPicker.choose() { openFolder(url) }
     }
 
     private func openFolder(_ url: URL) {
