@@ -1,33 +1,85 @@
-# Imaglo
+<p align="center">
+  <img src="Docs/Assets/Imaglo.png" width="112" height="112" alt="">
+</p>
 
-Image + Glow。手元の画像を眺め、好きな並びを作り、偶然を楽しむmacOS向けギャラリー。
+<h1 align="center">Imaglo</h1>
 
-## 設計と実装
+<p align="center">
+  <strong>Arrange your images. Leave your files where they are.</strong>
+</p>
 
-[機能レビュー表](Docs/FeatureReview.html) をローカルのブラウザで開き、機能ごとに優先度とメモを記録する。判定はブラウザ内に保存される。環境変更前にJSONで書き出し、別の環境では「読み込む」で再開する。個人メモを含む結果ファイルは公開しない。
+<p align="center">
+  macOS 14+ &nbsp;·&nbsp; Swift 6 &nbsp;·&nbsp; No third-party dependencies
+</p>
 
-一部の機能から実装と検証を開始。まず [製品の意図と未決事項](Docs/Product.md) → [操作設計](Docs/Design.md) → [評価計画と検証範囲](Docs/Acceptance.md) を読む。設計案のすべてが実装済みではない。
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#controls">Controls</a> &nbsp;·&nbsp;
+  <a href="#development">Development</a>
+</p>
 
-## 現在の使い方
+---
 
-macOS 14以降、Swift 6、外部依存なし。
+Imaglo is a native macOS gallery that works directly with folders. Drag your best shot to the front, group a few alternate takes, and pick up where you left off tomorrow. New images appear first, followed by the sequence you saved.
 
-Xcodeで Package.swift を開き、Imaglo を実行。または swift run Imaglo。
-テストは swift test。
-Finder用のマグロアイコン付きアプリは `sh Scripts/bundle.sh` で `.build/Imaglo.app` に作成する。
-通常版を上書きせず検証するには `sh Scripts/bundle.sh --preview` を使う。`.build/Imaglo Preview.app` は設定と並び順を通常版と別に保存する。参照する原本は共通なので、操作テストには一時フォルダを使う。
+Imaglo remembers the order locally as a list of file paths. No renaming, moving, or importing into a separate library.
 
-起動時と新規ウィンドウでは、指定しない限りフォルダを開かない。ツールバーの家のボタンで起動時に開くフォルダを指定・解除する。
-⌘Oでフォルダを選択、⌘Rで更新。通常の一覧は直下の画像を初期状態では作成日時の新しい順で表示する。
-上部の「生成画像」で ~/.codex/generated_images の直下と各チャットの画像を初期状態では作成日時の新しい順に表示する。
-Downloadsや通常フォルダは一覧のみ。生成画像では「チャット別」で各行を最新画像の日時順に表示する。
-空の行、隠しフォルダ、パッケージ、リンク先、孫フォルダは対象外。
-同じウィンドウでタブを往復すると各タブの縦位置と各行の横位置を維持する。
-別のフォルダを選ぶと位置をリセットする。
-クリックで選択、⌘クリックで複数選択。Escで選択を解除する。
-ダブルクリックまたは選択後のSpaceで画像をアプリ内に拡大表示する。Escか閉じるボタンで一覧に戻る。
-同じ一覧内のドラッグで順序を保存。次回は新着を先頭に、残りを保存順に表示。チャット別では行ごとに独立。外部には元ファイルのURLを渡す。
-ツールバーでサムネイルの幅を5段階から選択。一覧では元の縦横比で詰める段組みと、正方形グリッドを切り替えられる。チャット別は横一行を維持する。幅と表示方法は次回起動時にも引き継ぐ。
-正方形では端末内で顔の位置を検出し、収まる範囲で中央に寄せる。検出できないときは画像の中央を表示する。人物の識別や原本の変更は行わない。
+## Quick start
 
-[後続検討](Docs/Backlog.md) は未採用。
+This early preview has a Japanese interface. With Swift 6 installed, run the following from the repository root:
+
+```sh
+swift run Imaglo
+```
+
+Press <kbd>⌘O</kbd> to open a folder, or choose **Downloads**. Images start out sorted by creation date, newest first. Drag one or more images into place and Imaglo saves the new order for that folder.
+
+Imaglo opens without a folder by default. To start in the current folder next time, click the **house icon** in the toolbar. Click it again to clear the preference.
+
+## Gallery views
+
+**Masonry** keeps each image’s aspect ratio. **Square grid** gives every image the same space. Choose from five thumbnail sizes in either layout. Imaglo remembers your layout and size between launches.
+
+Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
+
+**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. Each row keeps its own order, independent of the combined gallery.
+
+<details>
+<summary>Which files appear?</summary>
+
+- Downloads and ordinary folders show only images directly inside them.
+- Generated Images also reads one level of chat folders. Images at the root get their own row. Rows are sorted by their newest image.
+- Hidden entries, empty chat folders, packages, and symbolic links to folders are skipped.
+- Switching between the combined gallery and chat rows preserves scroll positions. Opening a different folder resets them.
+
+</details>
+
+## Controls
+
+| Action | Mouse or keyboard |
+| :--- | :--- |
+| Open a folder | <kbd>⌘O</kbd> |
+| Refresh the current folder | <kbd>⌘R</kbd> |
+| Select multiple images | Hold <kbd>⌘</kbd> and click each image |
+| Preview the uncropped image | Double-click it or select it and press <kbd>Space</kbd> |
+| Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
+| Insert before or after an image | Drag onto its left or right half |
+| Send the original file to another app | Drag the thumbnail out of the gallery |
+
+## Development
+
+Open [Package.swift](Package.swift) in Xcode and run the **Imaglo** scheme, or use the command line:
+
+| Command | Result |
+| :--- | :--- |
+| `swift test` | Run the gallery logic and offscreen AppKit tests |
+| `sh Scripts/bundle.sh` | Build and sign `.build/Imaglo.app` locally |
+| `sh Scripts/bundle.sh --preview` | Build `.build/Imaglo Preview.app` with separate preferences and saved orders |
+
+Both builds read the same originals. Use a temporary folder for interaction tests.
+
+### Project notes
+
+The [product brief](Docs/Product.md) and [interaction design](Docs/Design.md) are in Japanese and include proposals. The [verification notes](Docs/Acceptance.md) distinguish automated checks from hands-on testing. The [backlog](Docs/Backlog.md) lists ideas still under consideration.
+
+Open the [feature review](Docs/FeatureReview.html) locally in a browser to record priorities. Answers stay in that browser. Export JSON to resume elsewhere, and keep personal review files out of Git.
