@@ -22,6 +22,7 @@ enum PreviewDecoder {
 
 struct ImagePreview: View {
     let url: URL
+    let actions: ImageActions
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
     @State private var image: CGImage?
@@ -47,6 +48,22 @@ struct ImagePreview: View {
                     .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.65))
                     .help("閉じる").keyboardShortcut(.cancelAction)
                     .padding(12)
+            }
+            .overlay(alignment: .topTrailing) {
+                Button("お気に入り", systemImage: actions.marks.flags[url]?.contains(.favorite) == true ? "star.fill" : "star") {
+                    actions.mark(.favorite, [url])
+                }
+                .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
+                .foregroundStyle(.yellow).padding(7).background(.black.opacity(0.55), in: Circle())
+                .help("お気に入りを切り替え").padding(12)
+            }
+            .contextMenu {
+                ForEach(actions.commands(for: [url]), id: \.title) { command in
+                    Button(command.title, systemImage: command.symbol) {
+                        command.perform()
+                        if command.dismissPreview { dismiss() }
+                    }
+                }
             }
             .environment(\.colorScheme, .dark)
             .focusable().focusEffectDisabled()

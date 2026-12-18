@@ -1,0 +1,88 @@
+import GalleryCore
+import SwiftUI
+
+enum GallerySection: String, CaseIterable {
+    case folder = "フォルダ"
+    case favorites = "お気に入り"
+    case uploaded = "アップロード済み"
+    case hidden = "非表示"
+
+    var symbol: String {
+        switch self {
+        case .folder: "folder"
+        case .favorites: "star"
+        case .uploaded: "checkmark.circle"
+        case .hidden: "eye.slash"
+        }
+    }
+
+    func includes(_ flags: ImageFlags) -> Bool {
+        if self == .hidden { return flags.contains(.hidden) }
+        guard !flags.contains(.hidden) else { return false }
+        return self == .folder || (self == .favorites ? flags.contains(.favorite) : flags.contains(.uploaded))
+    }
+
+    func members(_ marks: MarkSnapshot) -> [URL] {
+        marks.newest.filter { url in
+            let flags = marks.flags[url] ?? []
+            switch self {
+            case .folder: return false
+            case .favorites: return flags.contains(.favorite)
+            case .uploaded: return flags.contains(.uploaded)
+            case .hidden: return flags.contains(.hidden)
+            }
+        }
+    }
+}
+
+@MainActor @Observable
+final class GalleryCatalog {
+    static let shared = GalleryCatalog()
+    private let store = MarkStore(directory: URL.applicationSupportDirectory.appending(path:
+        Bundle.main.bundleIdentifier == "local.imaglo.viewer.preview" ? "Imaglo Preview" : "Imaglo"))
+    private(set) var marks = MarkSnapshot.empty
+    var error: String?
+
+    func refresh() async throws {
+        let loaded = try await store.load()
+        if loaded.revision > marks.revision { marks = loaded }
+    }
+
+    func toggle(_ flag: ImageFlags, files: [URL]) {
+        Task {
+            do {
+                let updated = try await store.toggle(flag, for: files)
+                if updated.revision > marks.revision { marks = updated }
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct ImageCommand {
+    let title: String
+    let symbol: String
+    var dismissPreview = false
+    let perform: @MainActor () -> Void
+}
+
+@MainActor
+struct ImageActions {
+    var marks = MarkSnapshot.empty
+    var mark: (ImageFlags, [URL]) -> Void = { _, _ in }
+
+    func commands(for urls: [URL]) -> [ImageCommand] {
+        guard !urls.isEmpty else { return [] }
+        func toggle(_ flag: ImageFlags, _ add: String, _ remove: String, _ symbol: String, _ off: String) -> ImageCommand {
+            let all = urls.allSatisfy { marks.flags[$0]?.contains(flag) == true }
+            return ImageCommand(title: all ? remove : add, symbol: all ? off : symbol,
+                                dismissPreview: flag == .hidden) { mark(flag, urls) }
+        }
+        return [
+            toggle(.favorite, "お気に入りに追加", "お気に入りから削除", "star", "star.slash"),
+            toggle(.uploaded, "アップロード済みにする", "アップロード済みを解除", "checkmark.circle", "circle"),
+            toggle(.hidden, "非表示にする", "再表示する", "eye.slash", "eye")
+        ]
+    }
+}

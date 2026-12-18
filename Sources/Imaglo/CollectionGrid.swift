@@ -107,9 +107,40 @@ final class GalleryCollectionView: NSCollectionView {
         super.mouseDown(with: event)
     }
 
+    var selectedFiles: [URL] {
+        guard let source = dataSource as? CollectionGrid.Source else { return [] }
+        let files = source.model.files
+        return selectionIndexPaths.sorted().compactMap { files.indices.contains($0.item) ? files[$0.item] : nil }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let source = dataSource as? CollectionGrid.Source,
+              let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)),
+              let tile = item(at: path) as? Tile, source.model.files.indices.contains(path.item),
+              tile.url == source.model.files[path.item] else { return nil }
+        window?.makeFirstResponder(self)
+        if !selectionIndexPaths.contains(path) { selectionIndexPaths = [path] }
+        let menu = NSMenu()
+        for command in source.model.actions.commands(for: selectedFiles) {
+            let item = menu.addItem(withTitle: command.title, action: #selector(runCommand(_:)), keyEquivalent: "")
+            item.target = self
+            item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
+            item.representedObject = command
+        }
+        return menu
+    }
+
+    @objc private func runCommand(_ item: NSMenuItem) {
+        (item.representedObject as? ImageCommand)?.perform()
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             cancelOperation(self)
+        } else if event.charactersIgnoringModifiers == "f",
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                  let source = dataSource as? CollectionGrid.Source, !selectionIndexPaths.isEmpty {
+            if !event.isARepeat { source.model.actions.mark(.favorite, selectedFiles) }
         } else if event.charactersIgnoringModifiers == " ",
                   event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
                   let path = selectionIndexPaths.min(), preview(at: path) {
@@ -127,6 +158,7 @@ struct CollectionGrid: NSViewRepresentable {
     var horizontal = false
     var position = ScrollOffset()
     var preview: (URL) -> Void = { _ in }
+    var actions = ImageActions()
     let commit: ([URL]) -> Void
 
     private var rowSpacing: CGFloat { square ? 10 : 8 }
@@ -238,6 +270,11 @@ struct CollectionGrid: NSViewRepresentable {
                 })
             }
             next.updateLayout(from: previous, in: grid)
+            if previous.actions.marks.revision != next.actions.marks.revision {
+                for case let tile as Tile in grid.visibleItems() {
+                    if let url = tile.url { tile.setFlags(next.actions.marks.flags[url] ?? []) }
+                }
+            }
         }
 
         var ratios = [URL: CGFloat]()
@@ -303,6 +340,7 @@ struct CollectionGrid: NSViewRepresentable {
             tile.show(url, square: model.square, thumbnail: thumbnail) { [weak self, weak grid] url, ratio in
                 if let grid { self?.measure(url, ratio: ratio, grid: grid) }
             }
+            tile.setFlags(model.actions.marks.flags[url] ?? [])
         }
 
         func collectionView(_ grid: NSCollectionView, didEndDisplaying item: NSCollectionViewItem,
@@ -403,6 +441,28 @@ final class Tile: NSCollectionViewItem {
         }
     }
     private let photo = CALayer()
+    private var badges: [CALayer] = []
+
+    func setFlags(_ flags: ImageFlags) {
+        guard !badges.isEmpty || !flags.isEmpty else { return }
+        badges.forEach { $0.removeFromSuperlayer() }
+        badges.removeAll()
+        let symbols: [(ImageFlags, String, NSColor)] = [
+            (.favorite, "star.fill", .systemYellow), (.uploaded, "checkmark", .white)
+        ]
+        for (flag, symbol, color) in symbols where flags.contains(flag) {
+            let badge = CALayer()
+            badge.frame = CGRect(x: 6 + 24 * badges.count, y: 6, width: 20, height: 20)
+            badge.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
+            badge.cornerRadius = 10
+            badge.contentsGravity = .center
+            badge.contentsScale = surface.window?.backingScaleFactor ?? 2
+            let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            badge.contents = icon?.withSymbolConfiguration(.init(paletteColors: [color]))
+            surface.layer?.addSublayer(badge)
+            badges.append(badge)
+        }
+    }
 
     override func loadView() {
         surface.wantsLayer = true
@@ -451,6 +511,7 @@ final class Tile: NSCollectionViewItem {
     }
 
     func clear() {
+        setFlags([])
         cropTask?.cancel()
         cropTask = nil
         if let current { ThumbnailQueue.shared.cancel(current) }

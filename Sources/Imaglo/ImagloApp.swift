@@ -18,7 +18,17 @@ struct ImagloApp: App {
     }
 }
 
+private enum Location: Hashable {
+    case folder(URL?)
+    case album(GallerySection)
+}
+
 struct Gallery: View {
+    private let catalog = GalleryCatalog.shared
+    @State private var section: GallerySection = .folder
+    private var actions: ImageActions {
+        ImageActions(marks: catalog.marks, mark: catalog.toggle)
+    }
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
     @Environment(\.undoManager) private var undoManager
@@ -49,13 +59,17 @@ struct Gallery: View {
         GeometryReader { geometry in
             browser
                 .sheet(item: $preview) { target in
-                    ImagePreview(url: target.url)
+                    ImagePreview(url: target.url, actions: actions)
                         .frame(width: max(240, geometry.size.width - 32),
                                height: max(160, geometry.size.height - 64))
                 }
         }
         .frame(minWidth: 280, minHeight: 220)
         .onChange(of: folder) { resetOrdering() }
+        .onChange(of: section) { resetOrdering() }
+        .alert("画像の印を保存できませんでした", isPresented: Binding(
+            get: { catalog.error != nil }, set: { if !$0 { catalog.error = nil } }
+        )) { Button("OK") { catalog.error = nil } } message: { Text(catalog.error ?? "") }
         .onChange(of: byChat) { resetOrdering() }
         .alert("並び順を保存できませんでした", isPresented: Binding(
             get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
@@ -70,54 +84,75 @@ struct Gallery: View {
         book.sort = .manual
     }
 
+    private var locationPicker: some View {
+        Picker("場所", selection: Binding<Location>(
+            get: { section == .folder ? .folder(folder) : .album(section) },
+            set: { value in
+                switch value {
+                case .folder(let url):
+                    if let url { openFolder(url) } else { choose() }
+                case .album(let album):
+                    guard section != album else { return }
+                    byChat = false
+                    section = album
+                    gridPosition = ScrollOffset()
+                    revision = UUID()
+                }
+            }
+        )) {
+            if folder == nil { Text("場所").tag(Location.folder(nil)) }
+            Text("Downloads").tag(Location.folder(.downloadsDirectory))
+            Text("生成画像").tag(Location.folder(library.generatedRoot))
+            if let folder, folder != .downloadsDirectory, !library.supportsChats(in: folder) {
+                Text(folder.lastPathComponent).tag(Location.folder(folder))
+            }
+            ForEach(GallerySection.allCases.dropFirst(), id: \.self) { album in
+                Label(album.rawValue, systemImage: album.symbol).tag(Location.album(album))
+            }
+        }.labelsHidden()
+    }
+
+    private var chatPicker: some View {
+        Picker("表示", selection: $byChat) {
+            Text("一覧").tag(false)
+            Text("チャット別").tag(true)
+        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+    }
+
     private var browser: some View {
         VStack(spacing: 8) {
             HStack {
-                Picker("場所", selection: Binding(
-                    get: { folder },
-                    set: { if let url = $0 { openFolder(url) } }
-                )) {
-                    Text("Downloads").tag(Optional(URL.downloadsDirectory))
-                    Text("生成画像").tag(Optional(library.generatedRoot))
-                    if let folder, folder != .downloadsDirectory, !library.supportsChats(in: folder) {
-                        Text(folder.lastPathComponent).tag(Optional(folder))
-                    }
-                }.pickerStyle(.segmented).labelsHidden()
-                if library.supportsChats(in: folder) {
-                    Picker("表示", selection: $byChat) {
-                        Text("一覧").tag(false)
-                        Text("チャット別").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    locationPicker.pickerStyle(.segmented).fixedSize()
+                    locationPicker.pickerStyle(.menu).frame(maxWidth: .infinity)
                 }
-            }.padding(.horizontal).padding(.top, 8)
+                if section == .folder && library.supportsChats(in: folder) { chatPicker }
+            }.padding(.horizontal, 12).padding(.top, 8)
             Group {
-            if folder != nil && completed != revision {
-                ProgressView()
-            } else if let error {
-                ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
-            } else if folder == nil {
-                Button("フォルダを開く…", action: choose)
-            } else {
-                ZStack {
-                    Group {
-                        if files.isEmpty {
-                            ContentUnavailableView("画像がありません", systemImage: "photo")
-                        } else {
-                            OrderedGrid(book: book, scope: "folder:" + (folder?.path ?? ""), files: files, size: size,
-                                        square: square, position: gridPosition, preview: showPreview)
+                if completed != revision {
+                    ProgressView()
+                } else if let error {
+                    ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
+                } else if section == .folder && folder == nil {
+                    Button("フォルダを開く…", action: choose)
+                } else {
+                    ZStack {
+                        let urls = section == .folder ? files : section.members(catalog.marks)
+                        OrderedGrid(book: book, section: section, actions: actions,
+                                    scope: section == .folder ? "folder:" + (folder?.path ?? "") : "album:" + section.symbol,
+                                    files: urls, size: size, square: square, position: gridPosition, preview: showPreview)
+                            .opacity(byChat ? 0 : 1).allowsHitTesting(!byChat).accessibilityHidden(byChat)
+                        if section == .folder && library.supportsChats(in: folder) {
+                            chatList.opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
                         }
                     }
-                    .opacity(byChat ? 0 : 1).allowsHitTesting(!byChat).accessibilityHidden(byChat)
-                    chatList
-                        .opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
+                    .id(revision)
                 }
-                .id(revision)
-            }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo")
+        .navigationTitle(section == .folder ? (library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo") : section.rawValue)
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
@@ -136,13 +171,18 @@ struct Gallery: View {
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             Button("再読み込み", systemImage: "arrow.clockwise") { revision = UUID() }
-                .keyboardShortcut("r").disabled(folder == nil)
+                .keyboardShortcut("r").disabled(section == .folder && folder == nil)
         }
-        .task(id: revision) { [revision, folder] in
-            guard let folder else { return }
+        .task(id: revision) { [revision, folder, section] in
             rows = nil
             error = nil
             do {
+                try await catalog.refresh()
+                guard revision == self.revision, !Task.isCancelled else { return }
+                guard section == .folder, let folder else {
+                    completed = revision
+                    return
+                }
                 let result = try await library.snapshot(in: folder)
                 guard revision == self.revision, !Task.isCancelled else { return }
                 files = result.files
@@ -160,6 +200,9 @@ struct Gallery: View {
 
     @ViewBuilder private var chatList: some View {
         if let rows {
+            let rows = rows.filter { row in
+                row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true }
+            }
             if rows.isEmpty {
                 ContentUnavailableView("画像がありません", systemImage: "photo")
             } else {
@@ -168,7 +211,7 @@ struct Gallery: View {
                         ForEach(rows) { row in
                             VStack(alignment: .leading) {
                                 ChatRowTitle(title: row.id == folder ? "直下の画像" : row.id.lastPathComponent)
-                                OrderedGrid(book: book, scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
+                                OrderedGrid(book: book, section: .folder, actions: actions, scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
                                             preview: showPreview)
                                     .frame(height: CGFloat(size.rawValue) + 16)
@@ -190,12 +233,13 @@ struct Gallery: View {
 
     private func openFolder(_ url: URL) {
         let target = library.supportsChats(in: url) ? library.generatedRoot : url
-        if folder != target {
+        if section != .folder || folder != target {
             byChat = false
             gridPosition = ScrollOffset()
             rowPositions = [:]
             topChat = nil
         }
+        section = .folder
         folder = target
         revision = UUID()
     }
@@ -215,6 +259,8 @@ struct ChatRowTitle: View {
 
 private struct OrderedGrid: View {
     let book: OrderBook
+    let section: GallerySection
+    let actions: ImageActions
     let scope: String
     let files: [URL]
     let size: TileSize
@@ -228,15 +274,20 @@ private struct OrderedGrid: View {
     var body: some View {
         Group {
             if let order {
-                CollectionGrid(files: order.manual, size: size, square: square,
-                               horizontal: horizontal, position: position, preview: preview) { next in
-                    book.move(next, in: order, undo: undoManager)
+                let visible = order.manual.filter { section.includes(actions.marks.flags[$0] ?? []) }
+                if visible.isEmpty {
+                    ContentUnavailableView("画像がありません", systemImage: section.symbol)
+                } else {
+                    CollectionGrid(files: visible, size: size, square: square,
+                                   horizontal: horizontal, position: position, preview: preview, actions: actions) { next in
+                        book.move(next, in: order, undo: undoManager)
+                    }
                 }
             } else {
                 ProgressView()
             }
         }
-        .task(id: scope) {
+        .task(id: files) {
             let loaded = await book.load(files, scope: scope)
             if !Task.isCancelled { order = loaded }
         }
