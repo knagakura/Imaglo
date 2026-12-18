@@ -21,6 +21,8 @@ struct ImagloApp: App {
 struct Gallery: View {
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
+    @Environment(\.undoManager) private var undoManager
+    @State private var book = OrderBook()
     @State private var library = Library()
     @State private var folder: URL? = initialFolder(from: .standard)
 
@@ -53,6 +55,19 @@ struct Gallery: View {
                 }
         }
         .frame(minWidth: 280, minHeight: 220)
+        .onChange(of: folder) { resetOrdering() }
+        .onChange(of: byChat) { resetOrdering() }
+        .alert("並び順を保存できませんでした", isPresented: Binding(
+            get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
+        )) {
+            Button("再試行") { book.retry() }
+            Button("閉じる", role: .cancel) {}
+        } message: { Text(book.failure ?? "") }
+    }
+
+    private func resetOrdering() {
+        undoManager?.removeAllActions(withTarget: book)
+        book.sort = .manual
     }
 
     private var browser: some View {
@@ -88,7 +103,7 @@ struct Gallery: View {
                         if files.isEmpty {
                             ContentUnavailableView("画像がありません", systemImage: "photo")
                         } else {
-                            OrderedGrid(scope: "folder:" + (folder?.path ?? ""), files: files, size: size,
+                            OrderedGrid(book: book, scope: "folder:" + (folder?.path ?? ""), files: files, size: size,
                                         square: square, position: gridPosition, preview: showPreview)
                         }
                     }
@@ -153,7 +168,7 @@ struct Gallery: View {
                         ForEach(rows) { row in
                             VStack(alignment: .leading) {
                                 ChatRowTitle(title: row.id == folder ? "直下の画像" : row.id.lastPathComponent)
-                                OrderedGrid(scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
+                                OrderedGrid(book: book, scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
                                             preview: showPreview)
                                     .frame(height: CGFloat(size.rawValue) + 16)
@@ -199,10 +214,7 @@ struct ChatRowTitle: View {
 }
 
 private struct OrderedGrid: View {
-    private static let orders = Bundle.main.bundleIdentifier == "local.imaglo.viewer.preview"
-        ? OrderStore(directory: URL.applicationSupportDirectory.appending(path: "Imaglo Preview/Orders"))
-        : OrderStore.shared
-
+    let book: OrderBook
     let scope: String
     let files: [URL]
     let size: TileSize
@@ -210,47 +222,23 @@ private struct OrderedGrid: View {
     var horizontal = false
     let position: ScrollOffset
     let preview: (URL) -> Void
-    @State private var order: [URL]?
-    @State private var failure: String?
-    @State private var saving = false
+    @Environment(\.undoManager) private var undoManager
+    @State private var order: ImageOrder?
 
     var body: some View {
         Group {
             if let order {
-                CollectionGrid(files: order, size: size, square: square,
+                CollectionGrid(files: order.manual, size: size, square: square,
                                horizontal: horizontal, position: position, preview: preview) { next in
-                    self.order = next
-                    guard !saving else { return }
-                    saving = true
-                    Task {
-                        var persisted = order
-                        defer { saving = false }
-                        // Coalesce rapid drops without letting an older write undo a newer one.
-                        while let latest = self.order, latest != persisted {
-                            do {
-                                try await Self.orders.save(latest, scope: scope)
-                                persisted = latest
-                            } catch {
-                                if self.order == latest {
-                                    self.order = persisted
-                                    failure = error.localizedDescription
-                                    return
-                                }
-                            }
-                        }
-                    }
+                    book.move(next, in: order, undo: undoManager)
                 }
             } else {
                 ProgressView()
             }
         }
         .task(id: scope) {
-            guard order == nil else { return }
-            let restored = await Self.orders.restore(files, scope: scope)
-            if !Task.isCancelled { order = restored }
+            let loaded = await book.load(files, scope: scope)
+            if !Task.isCancelled { order = loaded }
         }
-        .alert("並び順を保存できませんでした", isPresented: Binding(
-            get: { failure != nil }, set: { if !$0 { failure = nil } }
-        )) { Button("OK") { failure = nil } } message: { Text(failure ?? "") }
     }
 }

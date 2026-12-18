@@ -12,6 +12,13 @@ public enum ManualOrder {
         return result
     }
 
+    public static func replacingVisible(in files: [URL], with visible: [URL]) -> [URL] {
+        let changed = Set(visible)
+        guard changed.count == visible.count, changed.isSubset(of: files) else { return files }
+        var iterator = visible.makeIterator()
+        return files.map { changed.contains($0) ? (iterator.next() ?? $0) : $0 }
+    }
+
     public static func merge(_ files: [URL], saved: [String]) -> [URL] {
         var remaining = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0) })
         let ordered = saved.compactMap { remaining.removeValue(forKey: $0) }
