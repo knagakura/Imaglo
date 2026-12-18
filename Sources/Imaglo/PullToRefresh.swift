@@ -1,5 +1,39 @@
 import SwiftUI
 
+// A new location starts empty. A refresh keeps the last successful view mounted.
+struct GalleryLoad {
+    struct Snapshot {
+        let id: UUID
+        let modified: [URL: Date]
+
+        func needsUpdate(_ url: URL, since previous: Snapshot?) -> Bool {
+            guard let previous, id != previous.id else { return false }
+            // Cross-folder albums don't scan file metadata. Recheck their visible tiles.
+            guard let date = modified[url] else { return true }
+            return previous.modified[url] != date
+        }
+    }
+
+    private(set) var request = UUID()
+    private(set) var displayed: Snapshot?
+    private(set) var failure: String?
+
+    var loading: Bool { request != displayed?.id && failure == nil }
+    var initial: Bool { displayed == nil }
+
+    mutating func refresh() {
+        guard !loading else { return }
+        failure = nil
+        request = UUID()
+    }
+
+    mutating func finish(_ id: UUID, modified: [URL: Date] = [:], error: String? = nil) {
+        guard request == id, loading else { return }
+        failure = error
+        if error == nil { displayed = Snapshot(id: id, modified: modified) }
+    }
+}
+
 @MainActor @Observable
 final class PullToRefresh {
     enum Phase { case began, changed, ended, cancelled, wheel }
@@ -52,18 +86,32 @@ final class PullToRefresh {
 
 struct PullIndicator: View {
     let pull: PullToRefresh
+    let load: GalleryLoad
+    let retry: () -> Void
 
     var body: some View {
-        if pull.progress > 0 {
-            Image(systemName: "arrow.clockwise")
-                .font(.system(size: 15, weight: .semibold))
-                .rotationEffect(.degrees(Double(pull.progress - 1) * 270))
-                .foregroundStyle(pull.progress == 1 ? Color.accentColor : Color.secondary)
-                .frame(width: 30, height: 30)
-                .background(.regularMaterial, in: Circle())
-                .opacity(pull.progress)
-                .padding(.top, 6)
-                .allowsHitTesting(false)
+        if load.loading || pull.progress > 0 {
+            ZStack {
+                if load.loading {
+                    ProgressView().controlSize(.small).accessibilityLabel("再読み込み中")
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .rotationEffect(.degrees(Double(pull.progress - 1) * 270))
+                        .foregroundStyle(pull.progress == 1 ? Color.accentColor : Color.secondary)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .background(.regularMaterial, in: Circle())
+            .opacity(load.loading ? 1 : pull.progress)
+            .padding(.top, 6)
+            .allowsHitTesting(false)
+        } else if let failure = load.failure {
+            Button("更新できませんでした。再試行", systemImage: "arrow.clockwise", action: retry)
+                .buttonStyle(.plain).font(.callout)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 6).help(failure)
         }
     }
 }

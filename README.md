@@ -116,6 +116,8 @@ Use the **sort menu** to switch between manual order, newest first, and natural 
 
 ## Controls
 
+Refreshing keeps the gallery in view. A small spinner appears at the top while Imaglo checks for changes. If the scan fails, you can retry without losing the current view.
+
 | Action | Mouse or keyboard |
 | :--- | :--- |
 | Open a folder | <kbd>⌘O</kbd> |

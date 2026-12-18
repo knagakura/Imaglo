@@ -1,6 +1,144 @@
 import AppKit
+import GalleryCore
 import Testing
 @testable import Imaglo
+
+@Test func onlyTheFirstLoadReplacesGalleryContent() throws {
+    var load = GalleryLoad()
+    #expect(load.initial && load.loading)
+    let original = load.request
+    load.finish(original)
+    #expect(!load.initial && !load.loading)
+    load.refresh()
+    let refresh = load.request
+    #expect(refresh != original)
+    #expect(!load.initial && load.loading && load.displayed?.id == original)
+    load.refresh()
+    #expect(load.request == refresh)
+    load.finish(refresh, error: "offline")
+    #expect(!load.initial && !load.loading && load.failure == "offline")
+    #expect(load.displayed?.id == original)
+    load.refresh()
+    let retry = load.request
+    #expect(load.loading && load.failure == nil && !load.initial)
+    load.finish(retry)
+    #expect(load.displayed?.id == retry && !load.loading)
+
+    load.refresh()
+    let stale = load.request
+    load = GalleryLoad()
+    load.finish(stale)
+    load.finish(stale, error: "late failure")
+    #expect(load.initial && load.loading && load.failure == nil)
+    load.finish(load.request, error: "unavailable")
+    #expect(load.initial && !load.loading && load.failure == "unavailable")
+}
+
+@MainActor
+@Test(arguments: [(false, false), (false, true), (true, false)])
+func refreshCarriesVisibleThumbnailsAndSelectionToNewSlots(horizontal: Bool, square: Bool) throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let files = (0..<3).map { root.appendingPathComponent("\($0).png") }
+    let new = root.appendingPathComponent("new.png")
+    let dates = Dictionary(uniqueKeysWithValues: files.map { ($0, Date.distantPast) })
+    var load = GalleryLoad()
+    load.finish(load.request, modified: dates)
+    func model(_ list: [URL]) -> CollectionGrid {
+        CollectionGrid(files: list, size: .tiny, square: square, horizontal: horizontal,
+                       snapshot: load.displayed, commit: { _ in })
+    }
+    let initial = model(files)
+    let source = initial.makeCoordinator()
+    let scroll = initial.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 640, height: horizontal ? 104 : 400)
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    func path(_ index: Int) -> IndexPath { IndexPath(item: index, section: 0) }
+    let canvas = try #require(CGContext(data: nil, width: 32, height: 32, bitsPerComponent: 8,
+        bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let first = try #require(grid.item(at: path(0)) as? Tile)
+    let image = try #require(canvas.makeImage())
+    first.show(files[0], square: square, thumbnail: image) { _, _ in }
+    grid.selectionIndexPaths = [path(0)]
+    load.refresh()
+    source.update(model(files), in: scroll)
+    #expect(grid.item(at: path(0)) === first && first.thumbnail === image)
+    load.finish(load.request, modified: dates)
+    source.update(model(files), in: scroll)
+    #expect(grid.item(at: path(0)) === first && first.thumbnail === image)
+    source.update(model([new] + files), in: scroll)
+    grid.layoutSubtreeIfNeeded()
+    let shifted = try #require(grid.item(at: path(1)) as? Tile)
+    #expect(shifted.url == files[0] && shifted.thumbnail === image)
+    #expect(grid.selectedFiles == [files[0]])
+    #expect((grid.item(at: path(0)) as? Tile)?.thumbnail == nil)
+}
+
+@MainActor
+@Test func samePathEditsReplacePixelsOnlyAfterTheNewThumbnailArrives() async throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("file.gif")
+    let library = Library()
+    func write(width: Int) throws {
+        let canvas = try #require(CGContext(data: nil, width: width, height: 32, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let image = try #require(canvas.makeImage())
+        let out = try #require(CGImageDestinationCreateWithURL(file as CFURL, "com.compuserve.gif" as CFString, 1, nil))
+        CGImageDestinationAddImage(out, image, nil)
+        try #require(CGImageDestinationFinalize(out))
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(1700000000 + width))],
+                                               ofItemAtPath: file.path)
+    }
+    try write(width: 32)
+    var load = GalleryLoad()
+    let before = try await library.snapshot(in: root)
+    let listed = try #require(before.files.first)
+    let originalDate = try #require(before.modified[listed])
+    load.finish(load.request, modified: before.modified)
+    let initial = CollectionGrid(files: before.files, size: .tiny, square: false,
+                                 animateGIFs: false, snapshot: load.displayed, commit: { _ in })
+    let source = initial.makeCoordinator()
+    let scroll = initial.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let tile = try #require(grid.item(at: IndexPath(item: 0, section: 0)) as? Tile)
+    func waitForThumbnail() async throws -> CGImage {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while tile.thumbnail == nil && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(tile.thumbnail)
+    }
+    let original = try await waitForThumbnail()
+    try write(width: 64)
+    load.refresh()
+    let after = try await library.snapshot(in: root)
+    #expect(before.files == after.files)
+    let updatedDate = try #require(after.modified[listed])
+    #expect(originalDate != updatedDate)
+    load.finish(load.request, modified: after.modified)
+    var next = initial
+    next.snapshot = load.displayed
+    source.update(next, in: scroll)
+    let photo = try #require(tile.view.layer?.sublayers?.first)
+    #expect((photo.contents as AnyObject?) === original)
+    let replacement = try await waitForThumbnail()
+    #expect(replacement.width == 2 * replacement.height)
+    #expect((photo.contents as AnyObject?) === replacement)
+}
 
 @MainActor
 @Test func aPullRefreshesOnlyOnceOnRelease() {

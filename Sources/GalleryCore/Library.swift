@@ -31,15 +31,18 @@ public actor Library {
         folder?.standardizedFileURL.path == generatedRoot.path
     }
 
-    public func snapshot(in folder: URL, media: FolderMedia = .images) throws -> (files: [URL], rows: [ChatRow]) {
+    public func snapshot(in folder: URL, media: FolderMedia = .images) throws
+        -> (files: [URL], rows: [ChatRow], modified: [URL: Date]) {
         let direct = try files(in: folder, media: media)
         let groups = try chats(in: folder, direct: direct, media: media)
         let all = supportsChats(in: folder) ? groups.flatMap(\.images) : direct
         var dates = [URL: Date]()
+        var modified = [URL: Date]()
         for url in all {
             try Task.checkCancellation()
             let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
             dates[url] = values?.creationDate ?? values?.contentModificationDate ?? .distantPast
+            modified[url] = values?.contentModificationDate
         }
         let sorted = all.sorted { a, b in
             let left = dates[a] ?? .distantPast
@@ -47,7 +50,7 @@ public actor Library {
             return left == right ? a.path.localizedStandardCompare(b.path) == .orderedAscending : left > right
         }
         try Task.checkCancellation()
-        guard media == .images, supportsChats(in: folder) else { return (sorted, []) }
+        guard media == .images, supportsChats(in: folder) else { return (sorted, [], modified) }
         // The first occurrence of each chat is its newest image.
         var order = [URL]()
         var buckets = [URL: [URL]]()
@@ -56,7 +59,7 @@ public actor Library {
             if buckets[parent] == nil { order.append(parent) }
             buckets[parent, default: []].append(url)
         }
-        return (sorted, order.map { ChatRow(id: $0, images: buckets[$0] ?? []) })
+        return (sorted, order.map { ChatRow(id: $0, images: buckets[$0] ?? []) }, modified)
     }
 
     public func images(in folder: URL) throws -> [URL] {

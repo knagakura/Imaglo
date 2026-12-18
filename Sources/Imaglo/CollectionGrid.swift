@@ -170,6 +170,7 @@ struct CollectionGrid: NSViewRepresentable {
     var canReorder = true
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
     var animateGIFs = true
+    var snapshot: GalleryLoad.Snapshot?
     let commit: ([URL]) -> Void
 
     private var rowSpacing: CGFloat { square ? 10 : 8 }
@@ -245,12 +246,23 @@ struct CollectionGrid: NSViewRepresentable {
 
     @MainActor final class Source: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
         var model: CollectionGrid
+        private var retained = [URL: CGImage]()
         init(_ model: CollectionGrid) { self.model = model }
 
         func update(_ next: CollectionGrid, in scroll: NSScrollView) {
             guard let grid = scroll.documentView as? NSCollectionView else { return }
             let previous = model
             if previous.canReorder && !next.canReorder { (grid as? GalleryCollectionView)?.endReorder() }
+            if let snapshot = next.snapshot, snapshot.id != previous.snapshot?.id {
+                retained.removeAll()
+                for case let tile as Tile in grid.visibleItems() {
+                    guard let url = tile.url,
+                          tile.thumbnail == nil || snapshot.needsUpdate(url, since: previous.snapshot) else { continue }
+                    tile.refresh { [weak self, weak grid] url, ratio in
+                        if let grid { self?.measure(url, ratio: ratio, grid: grid) }
+                    }
+                }
+            }
             if previous.files == next.files {
                 model = next
             } else {
@@ -261,12 +273,12 @@ struct CollectionGrid: NSViewRepresentable {
                 model = next
                 // Keep AppKit's slots in place. Moving items in a batch can evict even
                 // untouched cells. Transfer the decoded images before rebinding any slot.
+                let visible = grid.visibleItems().compactMap { $0 as? Tile }
+                var decoded: [URL: CGImage] = [:]
+                for tile in visible {
+                    if let url = tile.url, let image = tile.thumbnail { decoded[url] = image }
+                }
                 if previous.files.count == next.files.count {
-                    let visible = grid.visibleItems().compactMap { $0 as? Tile }
-                    var decoded: [URL: CGImage] = [:]
-                    for tile in visible {
-                        if let url = tile.url, let image = tile.thumbnail { decoded[url] = image }
-                    }
                     for tile in visible {
                         guard let path = grid.indexPath(for: tile) else { continue }
                         let url = next.files[path.item]
@@ -276,6 +288,9 @@ struct CollectionGrid: NSViewRepresentable {
                         grid.collectionViewLayout?.invalidateLayout()
                     }
                 } else {
+                    // AppKit may ask for replacement cells on its next layout pass.
+                    // Only carry over the last viewport, keyed by file rather than slot.
+                    retained = decoded
                     grid.reloadData()
                 }
                 grid.selectionIndexPaths = Set(next.files.indices.compactMap {
@@ -348,7 +363,8 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
             let tile = grid.makeItem(withIdentifier: Tile.key, for: indexPath) as! Tile
-            bind(tile, url: model.files[indexPath.item], in: grid)
+            let url = model.files[indexPath.item]
+            bind(tile, url: url, in: grid, thumbnail: retained.removeValue(forKey: url))
             return tile
         }
 
@@ -556,12 +572,29 @@ final class Tile: NSCollectionViewItem {
             setAnimation(animate)
             return
         }
+        loadThumbnail(request, measured: measured)
+    }
+
+    func refresh(measured: @escaping (URL, CGFloat) -> Void) {
+        guard let current else { return }
+        ThumbnailQueue.shared.cancel(current)
+        cropTask?.cancel()
+        animation?.cancel()
+        // The layer keeps the old pixels until the replacement is ready. Don't
+        // transfer stale pixels to a different tile if the order changes meanwhile.
+        thumbnail = nil
+        let request = ImageRequest(current.url)
+        self.current = request
+        loadThumbnail(request, measured: measured)
+    }
+
+    private func loadThumbnail(_ request: ImageRequest, measured: @escaping (URL, CGFloat) -> Void) {
         ThumbnailQueue.shared.enqueue(request) { [weak self] image in
             guard let self, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
             self.thumbnail = image
             crop(self.square)
             setAnimation(self.animate)
-            if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
+            if let image { measured(request.url, CGFloat(image.height) / CGFloat(image.width)) }
         }
     }
 

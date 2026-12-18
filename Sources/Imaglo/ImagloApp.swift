@@ -72,9 +72,7 @@ struct Gallery: View {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
     @State private var files: [URL] = []
-    @State private var error: String?
-    @State private var completed: UUID?
-    @State private var revision = UUID()
+    @State private var load = GalleryLoad()
     @State private var byChat = false
     @State private var pull = PullToRefresh()
     @State private var chatAtTop = true
@@ -97,13 +95,18 @@ struct Gallery: View {
     }
 
     private func refreshFromTop() {
-        guard completed == revision, preview == nil, atTop else { return }
+        guard !load.loading, preview == nil, atTop else { return }
         if byChat { topChat = nil }
-        revision = UUID()
+        refresh()
+    }
+
+    private func refresh() {
+        pull.cancel()
+        load.refresh()
     }
 
     private func chatPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
-        guard byChat else { return }
+        guard byChat, !load.loading else { return }
         pull.receive(phase, dy: delta, atTop: chatAtTop, refresh: refreshFromTop)
     }
 
@@ -163,7 +166,7 @@ struct Gallery: View {
                     byChat = false
                     section = album
                     gridPosition = ScrollOffset()
-                    revision = UUID()
+                    load = GalleryLoad()
                 }
             }
         )) {
@@ -245,9 +248,9 @@ struct Gallery: View {
             }
             .padding(.horizontal, 12).padding(.top, 8)
             Group {
-                if completed != revision {
+                if load.initial && load.loading {
                     ProgressView()
-                } else if let error {
+                } else if load.initial, let error = load.failure {
                     ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
                 } else if section == .folder && folder == nil {
                     Button("フォルダを開く…", action: choose)
@@ -257,14 +260,14 @@ struct Gallery: View {
                                     matches: matches, filtering: !searchText.isEmpty,
                                     scope: section.orderScope(folder: folder),
                                     files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
-                                    animateGIFs: !byChat && shuffle == nil && preview == nil)
+                                    animateGIFs: !byChat && shuffle == nil && preview == nil, snapshot: load.displayed)
                             .opacity(byChat || shuffle != nil ? 0 : 1)
                             .allowsHitTesting(!byChat && shuffle == nil)
                             .accessibilityHidden(byChat || shuffle != nil)
                         if let shuffle {
                             CollectionGrid(files: shuffle.files, size: size, square: square,
                                            position: shufflePosition, preview: showPreview, actions: shuffleActions,
-                                           canReorder: false, animateGIFs: preview == nil, commit: { _ in })
+                                           canReorder: false, animateGIFs: preview == nil, snapshot: load.displayed, commit: { _ in })
                                 .id(shuffle.id)
                                 .task { shufflePosition.focus() }
                                 .onChange(of: candidates, initial: true) { _, available in
@@ -277,9 +280,9 @@ struct Gallery: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(PullRegion(pull: pull, atTop: { atTop }, refresh: refreshFromTop))
-                    .overlay(alignment: .top) { PullIndicator(pull: pull) }
-                    .id(revision)
+                    .background(PullRegion(pull: pull, atTop: { !load.loading && atTop }, refresh: refreshFromTop))
+                    .overlay(alignment: .top) { PullIndicator(pull: pull, load: load, retry: refresh) }
+                    .id(section.orderScope(folder: folder))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -302,9 +305,9 @@ struct Gallery: View {
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: draw)
                     .disabled(byChat || searchPresented || section == .hidden || candidates.count < 2)
-            }.help("並び順: " + book.sort.rawValue).disabled(shuffle != nil || completed != revision || error != nil)
-            Button("再読み込み", systemImage: "arrow.clockwise") { revision = UUID() }
-                .keyboardShortcut("r").disabled(section == .folder && folder == nil)
+            }.help("並び順: " + book.sort.rawValue).disabled(shuffle != nil || load.initial)
+            Button("再読み込み", systemImage: "arrow.clockwise", action: refresh)
+                .keyboardShortcut("r").disabled(load.loading || (section == .folder && folder == nil))
         }
         .task(id: query) { [query] in
             if !query.text.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
@@ -312,32 +315,30 @@ struct Gallery: View {
             let next = try? await query.matches()
             if !Task.isCancelled { matches = next }
         }
-        .task(id: revision) { [revision, folder, section] in
-            rows = nil
-            error = nil
+        .task(id: load.request) { [request = load.request, folder, section] in
+            guard load.loading else { return }
             if section == .folder && folder == nil {
-                completed = revision
+                load.finish(request)
                 return
             }
             do {
                 try await catalog.refresh()
-                guard revision == self.revision, !Task.isCancelled else { return }
+                guard request == load.request, !Task.isCancelled else { return }
                 guard let media = section.media, let folder else {
-                    completed = revision
+                    load.finish(request)
                     return
                 }
                 let result = try await library.snapshot(in: folder, media: media)
-                guard revision == self.revision, !Task.isCancelled else { return }
+                guard request == load.request, !Task.isCancelled else { return }
                 files = result.files
                 rows = result.rows
                 rowPositions = Dictionary(uniqueKeysWithValues: result.rows.map {
                     ($0.id, rowPositions[$0.id] ?? ScrollOffset())
                 })
+                load.finish(request, modified: result.modified)
             } catch {
-                guard revision == self.revision, !Task.isCancelled else { return }
-                self.error = error.localizedDescription
+                if !Task.isCancelled { load.finish(request, error: error.localizedDescription) }
             }
-            completed = revision
         }
     }
 
@@ -359,7 +360,8 @@ struct Gallery: View {
                                             matches: matches, filtering: !searchText.isEmpty,
                                             scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
-                                            preview: showPreview, chatPull: chatPull, animateGIFs: byChat && preview == nil)
+                                            preview: showPreview, chatPull: chatPull, animateGIFs: byChat && preview == nil,
+                                            snapshot: load.displayed)
                                     .frame(height: CGFloat(size.rawValue) + 16)
                             }
                             .padding(.horizontal, 12)
@@ -389,10 +391,12 @@ struct Gallery: View {
             gridPosition = ScrollOffset()
             rowPositions = [:]
             topChat = nil
+            load = GalleryLoad()
+        } else {
+            refresh()
         }
         section = .folder
         folder = target
-        revision = UUID()
     }
 }
 
@@ -423,6 +427,7 @@ private struct OrderedGrid: View {
     let preview: (URL) -> Void
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
     let animateGIFs: Bool
+    let snapshot: GalleryLoad.Snapshot?
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
     @State private var named: [URL] = []
@@ -453,7 +458,7 @@ private struct OrderedGrid: View {
                     CollectionGrid(files: visible, size: size, square: square,
                                    horizontal: horizontal, position: position, preview: preview,
                                    actions: actions, canReorder: !filtering && matches == nil,
-                                   chatPull: chatPull, animateGIFs: animateGIFs) { next in
+                                   chatPull: chatPull, animateGIFs: animateGIFs, snapshot: snapshot) { next in
                         book.move(next, in: order, undo: undoManager)
                     }
                 }
