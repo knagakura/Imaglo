@@ -3,6 +3,8 @@ import SwiftUI
 
 enum GallerySection: String, CaseIterable {
     case folder = "フォルダ"
+    case gifs = "GIF"
+    case videos = "動画"
     case favorites = "お気に入り"
     case uploaded = "アップロード済み"
     case hidden = "非表示"
@@ -10,23 +12,49 @@ enum GallerySection: String, CaseIterable {
     var symbol: String {
         switch self {
         case .folder: "folder"
+        case .gifs: "square.stack.3d.forward.dottedline"
+        case .videos: "film"
         case .favorites: "star"
         case .uploaded: "checkmark.circle"
         case .hidden: "eye.slash"
         }
     }
 
+    var media: FolderMedia? {
+        switch self {
+        case .folder: .images
+        case .gifs: .gifs
+        case .videos: .videos
+        case .favorites, .uploaded, .hidden: nil
+        }
+    }
+
+    func orderScope(folder: URL?) -> String {
+        let path = folder?.path ?? ""
+        switch self {
+        case .folder: return "folder:" + path
+        case .gifs: return "gifs:" + path
+        case .videos: return "videos:" + path
+        default: return "album:" + symbol
+        }
+    }
+
+    func emptyMessage(filtered: Bool) -> String {
+        let noun = self == .videos ? "動画" : self == .gifs ? "GIF" : media == nil ? "項目" : "画像"
+        return (filtered ? "該当する" : "") + noun + "がありません"
+    }
+
     func includes(_ flags: ImageFlags) -> Bool {
         if self == .hidden { return flags.contains(.hidden) }
         guard !flags.contains(.hidden) else { return false }
-        return self == .folder || (self == .favorites ? flags.contains(.favorite) : flags.contains(.uploaded))
+        return media != nil || (self == .favorites ? flags.contains(.favorite) : flags.contains(.uploaded))
     }
 
     func members(_ marks: MarkSnapshot) -> [URL] {
         marks.newest.filter { url in
             let flags = marks.flags[url] ?? []
             switch self {
-            case .folder: return false
+            case .folder, .gifs, .videos: return false
             case .favorites: return flags.contains(.favorite)
             case .uploaded: return flags.contains(.uploaded)
             case .hidden: return flags.contains(.hidden)
@@ -92,7 +120,8 @@ struct ImageActions {
                                          dismissPreview: true) { showInGallery(url) }, at: 0)
         }
         if let transfer {
-            commands.append(ImageCommand(title: urls.count == 1 ? "画像をコピー" : "ファイルをコピー",
+            let isImage = urls.count == 1 && !FolderMedia.videos.includes(urls[0])
+            commands.append(ImageCommand(title: isImage ? "画像をコピー" : "ファイルをコピー",
                                          symbol: "doc.on.doc") { transfer.copy(urls) })
         }
         commands.append(ImageCommand(title: "Finderに表示", symbol: "folder") {

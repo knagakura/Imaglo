@@ -92,10 +92,14 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 
 **Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. With square cropping off, images share a height and keep their natural proportions. Each row keeps its own order, independent of the combined gallery.
 
+**GIF** and **Videos** (`動画`) show matching files from the current folder, or Downloads if you haven't chosen a folder yet. Each tab has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
+
+GIFs also appear in the image gallery. They animate in visible tiles and in the full preview. Videos show a still frame until you open them. Double-click or press <kbd>Space</kbd> to play a video on repeat, then <kbd>Esc</kbd> to close it. Playback depends on the formats and codecs supported by macOS.
+
 <details>
 <summary>Which files appear?</summary>
 
-- Downloads and ordinary folders show only images directly inside them.
+- Downloads and ordinary folders show only matching files directly inside them.
 - Generated Images also reads one level of chat folders. Images at the root get their own row. Rows are sorted by their newest image.
 - Hidden entries, empty chat folders, packages, and symbolic links to folders are skipped.
 - Switching between the combined gallery and chat rows preserves scroll positions. Opening a different folder resets them.
@@ -119,9 +123,9 @@ Use the **sort menu** to switch between manual order, newest first, and natural 
 | Find images by filename | <kbd>⌘F</kbd> |
 | Select multiple images | Hold <kbd>⌘</kbd> and click each image |
 | Toggle favorites for the selection | <kbd>F</kbd> |
-| Copy one full-resolution image or several files | <kbd>⌘C</kbd> |
+| Copy one full-resolution image, a video file, or several files | <kbd>⌘C</kbd> |
 | Reveal the selection in Finder | Right-click → **Finderに表示** |
-| Preview the uncropped image | Double-click it or select it and press <kbd>Space</kbd> |
+| Preview an image or play a video | Double-click it or select it and press <kbd>Space</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
 | Scroll in By Chat | Swipe across an unselected image to scroll the row, or vertically to browse chats |
 | Drag an image in By Chat | Select it first or hold briefly before dragging |
@@ -142,8 +146,8 @@ flowchart TD
     library -->|Folder snapshot| gallery["Gallery and OrderedGrid · SwiftUI"]
     orders <-->|Restore and save| gallery
     gallery <-->|Display and reorder| grid["CollectionGrid · AppKit"]
-    gallery -->|Open original| preview["ImagePreview · Image I/O"]
-    grid -->|Request thumbnails| thumbnails["Quick Look"]
+    gallery -->|Open original| preview["ImagePreview · Image I/O and AVKit"]
+    grid -->|Request thumbnails| thumbnails["Quick Look · Image I/O · AVFoundation"]
     thumbnails -->|Square view| focus["FaceFocus · Vision"]
 ```
 
@@ -153,8 +157,8 @@ flowchart TD
 
 | Data | Where it lives |
 | :--- | :--- |
-| Original images | In their existing folders. Reordering never writes to them. |
-| Manual order | One `.plist` per reordered folder or chat row. Each contains an ordered list of full file paths. |
+| Original images and videos | In their existing folders. Reordering never writes to them. |
+| Manual order | One `.plist` per reordered folder view, chat row, or album. Each contains an ordered list of full file paths. |
 | Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
 | Startup folder, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |

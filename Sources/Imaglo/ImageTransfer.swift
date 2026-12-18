@@ -1,6 +1,7 @@
 import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
+import GalleryCore
 
 @MainActor @Observable
 final class ImageTransfer {
@@ -17,7 +18,7 @@ final class ImageTransfer {
         message = nil
         pending = Task { [weak self] in
             let objects: [NSPasteboardWriting]
-            if urls.count == 1, let url = urls.first {
+            if urls.count == 1, let url = urls.first, !FolderMedia.videos.includes(url) {
                 let payload = await Self.readOriginal(url)
                 guard !Task.isCancelled else { return }
                 if let payload {

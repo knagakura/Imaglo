@@ -169,6 +169,7 @@ struct CollectionGrid: NSViewRepresentable {
     var actions = ImageActions()
     var canReorder = true
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
+    var animateGIFs = true
     let commit: ([URL]) -> Void
 
     private var rowSpacing: CGFloat { square ? 10 : 8 }
@@ -282,6 +283,9 @@ struct CollectionGrid: NSViewRepresentable {
                 })
             }
             next.updateLayout(from: previous, in: grid)
+            if previous.animateGIFs != next.animateGIFs {
+                for case let tile as Tile in grid.visibleItems() { tile.setAnimation(next.animateGIFs) }
+            }
             if previous.actions.marks.revision != next.actions.marks.revision {
                 for case let tile as Tile in grid.visibleItems() {
                     if let url = tile.url { tile.setFlags(next.actions.marks.flags[url] ?? []) }
@@ -349,7 +353,7 @@ struct CollectionGrid: NSViewRepresentable {
         }
 
         private func bind(_ tile: Tile, url: URL, in grid: NSCollectionView, thumbnail: CGImage? = nil) {
-            tile.show(url, square: model.square, thumbnail: thumbnail) { [weak self, weak grid] url, ratio in
+            tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.animateGIFs) { [weak self, weak grid] url, ratio in
                 if let grid { self?.measure(url, ratio: ratio, grid: grid) }
             }
             tile.setFlags(model.actions.marks.flags[url] ?? [])
@@ -453,6 +457,9 @@ final class Tile: NSCollectionViewItem {
     var url: URL? { current?.url }
     private(set) var thumbnail: CGImage?
     private(set) var cropTask: Task<Void, Never>?
+    private(set) var animation: Task<Void, Never>?
+    private var animate = false
+    private var isVideo = false
     private var square = false
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
@@ -467,13 +474,15 @@ final class Tile: NSCollectionViewItem {
     private var badges: [CALayer] = []
 
     func setFlags(_ flags: ImageFlags) {
-        guard !badges.isEmpty || !flags.isEmpty else { return }
+        guard !badges.isEmpty || !flags.isEmpty || isVideo else { return }
         badges.forEach { $0.removeFromSuperlayer() }
         badges.removeAll()
-        let symbols: [(ImageFlags, String, NSColor)] = [
-            (.favorite, "star.fill", .systemYellow), (.uploaded, "checkmark", .white)
+        let symbols: [(Bool, String, NSColor)] = [
+            (isVideo, "play.fill", .white),
+            (flags.contains(.favorite), "star.fill", .systemYellow),
+            (flags.contains(.uploaded), "checkmark", .white)
         ]
-        for (flag, symbol, color) in symbols where flags.contains(flag) {
+        for (show, symbol, color) in symbols where show {
             let badge = CALayer()
             badge.frame = CGRect(x: 6 + 24 * badges.count, y: 6, width: 20, height: 20)
             badge.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
@@ -504,7 +513,8 @@ final class Tile: NSCollectionViewItem {
         cropTask = nil
         photo.contents = thumbnail
         photo.contentsGravity = square ? .resizeAspectFill : .resizeAspect
-        guard square, let thumbnail, thumbnail.width != thumbnail.height, let request = current else { return }
+        guard square, let thumbnail, thumbnail.width != thumbnail.height, let request = current,
+              !FolderMedia.gifs.includes(request.url) else { return }
         cropTask = Task(priority: .utility) { [weak self] in
             guard let crop = await FaceFocus.shared.square(thumbnail),
                   let self, self.square, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
@@ -512,10 +522,30 @@ final class Tile: NSCollectionViewItem {
         }
     }
 
-    func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, measured: @escaping (URL, CGFloat) -> Void) {
+    func setAnimation(_ enabled: Bool) {
+        animate = enabled
+        animation?.cancel()
+        animation = nil
+        guard enabled, let request = current, thumbnail != nil, FolderMedia.gifs.includes(request.url) else { return }
+        animation = Task(priority: .utility) { [weak self] in
+            _ = await GIFPlayback.play(request.url, maxPixels: 640, visible: {
+                guard let surface = self?.surface, let window = surface.window else { return false }
+                return window.occlusionState.contains(.visible) && !surface.visibleRect.isEmpty &&
+                    !surface.isHiddenOrHasHiddenAncestor
+            }) { frame in
+                guard let self, self.current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
+                self.photo.contents = frame
+            }
+        }
+    }
+
+    func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, animate: Bool = true,
+              measured: @escaping (URL, CGFloat) -> Void) {
         _ = view
         clear()
         self.square = square
+        self.animate = animate
+        isVideo = FolderMedia.videos.includes(url)
         surface.setAccessibilityLabel(url.lastPathComponent)
         surface.toolTip = url.lastPathComponent
         let request = ImageRequest(url)
@@ -523,17 +553,21 @@ final class Tile: NSCollectionViewItem {
         if let thumbnail {
             self.thumbnail = thumbnail
             crop(square)
+            setAnimation(animate)
             return
         }
         ThumbnailQueue.shared.enqueue(request) { [weak self] image in
             guard let self, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
             self.thumbnail = image
             crop(self.square)
+            setAnimation(self.animate)
             if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
         }
     }
 
     func clear() {
+        setAnimation(false)
+        isVideo = false
         setFlags([])
         cropTask?.cancel()
         cropTask = nil
@@ -547,6 +581,8 @@ final class Tile: NSCollectionViewItem {
         super.prepareForReuse()
         clear()
     }
+
+    deinit { animation?.cancel() }
 }
 
 @MainActor private final class ThumbnailQueue {
@@ -574,10 +610,18 @@ final class Tile: NSCollectionViewItem {
             let job = pending.remove(at: index)
             let url = job.request.url
             let task = Task {
-                let request = QLThumbnailGenerator.Request(fileAt: url,
-                    size: CGSize(width: 320, height: 320), scale: 2, representationTypes: .thumbnail)
-                let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
-                job.deliver(result?.cgImage)
+                let image: CGImage?
+                if FolderMedia.videos.includes(url) {
+                    image = await MoviePlayback.poster(url, maxPixels: 640)
+                } else if FolderMedia.gifs.includes(url) {
+                    image = await PreviewDecoder.load(url, maxPixels: 640)
+                } else {
+                    let request = QLThumbnailGenerator.Request(fileAt: url,
+                        size: CGSize(width: 320, height: 320), scale: 2, representationTypes: .thumbnail)
+                    let result = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request)
+                    image = result?.cgImage
+                }
+                job.deliver(image)
                 running[url] = nil
                 start()
             }

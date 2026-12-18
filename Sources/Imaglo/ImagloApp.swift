@@ -33,7 +33,7 @@ struct Gallery: View {
     @State private var shuffle: ShuffleSession?
     @State private var shufflePosition = ScrollOffset()
     @FocusState private var searching: Bool
-    private var sourceFiles: [URL] { section == .folder ? files : section.members(catalog.marks) }
+    private var sourceFiles: [URL] { section.media != nil ? files : section.members(catalog.marks) }
     private var query: GalleryQuery { GalleryQuery(searchText, files: sourceFiles) }
     private var actions: ImageActions {
         ImageActions(marks: catalog.marks, transfer: transfer, mark: catalog.toggle)
@@ -144,7 +144,13 @@ struct Gallery: View {
         matches = nil
     }
 
-    private var locationPicker: some View {
+    private var title: String {
+        let name = library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo"
+        if section == .folder { return name }
+        return section.media == nil ? section.rawValue : name + " · " + section.rawValue
+    }
+
+    private func locationPicker(compact: Bool = false) -> some View {
         Picker("場所", selection: Binding<Location>(
             get: { section == .folder ? .folder(folder) : .album(section) },
             set: { value in
@@ -153,6 +159,7 @@ struct Gallery: View {
                     if let url { openFolder(url) } else { choose() }
                 case .album(let album):
                     guard section != album else { return }
+                    if album.media != nil && folder == nil { folder = .downloadsDirectory }
                     byChat = false
                     section = album
                     gridPosition = ScrollOffset()
@@ -167,9 +174,18 @@ struct Gallery: View {
                 Text(folder.lastPathComponent).tag(Location.folder(folder))
             }
             ForEach(GallerySection.allCases.dropFirst(), id: \.self) { album in
-                Label(album.rawValue, systemImage: album.symbol).tag(Location.album(album))
+                if !compact || album.media != nil || album == section {
+                    Text(album.rawValue).tag(Location.album(album))
+                }
             }
         }.labelsHidden()
+    }
+
+    private var locationMenu: some View {
+        Menu("場所", systemImage: "folder") {
+            locationPicker().pickerStyle(.inline)
+        }
+        .labelStyle(.iconOnly).fixedSize().help("場所")
     }
 
     private var chatPicker: some View {
@@ -183,18 +199,20 @@ struct Gallery: View {
         let hasChats = section == .folder && library.supportsChats(in: folder)
         ViewThatFits(in: .horizontal) {
             HStack {
-                locationPicker.pickerStyle(.segmented)
+                locationPicker().pickerStyle(.segmented)
                 if hasChats { chatPicker }
             }.fixedSize()
             HStack {
-                locationPicker.pickerStyle(.menu)
+                locationMenu
+                locationPicker(compact: true).pickerStyle(.segmented)
+                if hasChats { chatPicker }
+            }.fixedSize()
+            HStack {
+                locationPicker().pickerStyle(.menu)
                 if hasChats { chatPicker }
             }.fixedSize()
             HStack(spacing: 6) {
-                Menu("場所", systemImage: section.symbol) {
-                    locationPicker.pickerStyle(.inline)
-                }
-                .labelStyle(.iconOnly).fixedSize().help("場所")
+                locationMenu
                 if hasChats {
                     Toggle("チャット別", systemImage: "rectangle.stack", isOn: $byChat)
                         .labelStyle(.iconOnly).toggleStyle(.button).help("チャット別")
@@ -237,15 +255,16 @@ struct Gallery: View {
                     ZStack {
                         OrderedGrid(book: book, section: section, actions: actions,
                                     matches: matches, filtering: !searchText.isEmpty,
-                                    scope: section == .folder ? "folder:" + (folder?.path ?? "") : "album:" + section.symbol,
-                                    files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview)
+                                    scope: section.orderScope(folder: folder),
+                                    files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
+                                    animateGIFs: !byChat && shuffle == nil && preview == nil)
                             .opacity(byChat || shuffle != nil ? 0 : 1)
                             .allowsHitTesting(!byChat && shuffle == nil)
                             .accessibilityHidden(byChat || shuffle != nil)
                         if let shuffle {
                             CollectionGrid(files: shuffle.files, size: size, square: square,
                                            position: shufflePosition, preview: showPreview, actions: shuffleActions,
-                                           canReorder: false, commit: { _ in })
+                                           canReorder: false, animateGIFs: preview == nil, commit: { _ in })
                                 .id(shuffle.id)
                                 .task { shufflePosition.focus() }
                                 .onChange(of: candidates, initial: true) { _, available in
@@ -266,7 +285,7 @@ struct Gallery: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(section == .folder ? (library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo") : section.rawValue)
+        .navigationTitle(title)
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
@@ -303,11 +322,11 @@ struct Gallery: View {
             do {
                 try await catalog.refresh()
                 guard revision == self.revision, !Task.isCancelled else { return }
-                guard section == .folder, let folder else {
+                guard let media = section.media, let folder else {
                     completed = revision
                     return
                 }
-                let result = try await library.snapshot(in: folder)
+                let result = try await library.snapshot(in: folder, media: media)
                 guard revision == self.revision, !Task.isCancelled else { return }
                 files = result.files
                 rows = result.rows
@@ -340,7 +359,7 @@ struct Gallery: View {
                                             matches: matches, filtering: !searchText.isEmpty,
                                             scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
-                                            preview: showPreview, chatPull: chatPull)
+                                            preview: showPreview, chatPull: chatPull, animateGIFs: byChat && preview == nil)
                                     .frame(height: CGFloat(size.rawValue) + 16)
                             }
                             .padding(.horizontal, 12)
@@ -403,6 +422,7 @@ private struct OrderedGrid: View {
     let position: ScrollOffset
     let preview: (URL) -> Void
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
+    let animateGIFs: Bool
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
     @State private var named: [URL] = []
@@ -427,13 +447,13 @@ private struct OrderedGrid: View {
                     section.includes(actions.marks.flags[$0] ?? []) && matches?.contains($0) != false
                 }
                 if visible.isEmpty {
-                    ContentUnavailableView(matches == nil ? "画像がありません" : "該当する画像がありません",
+                    ContentUnavailableView(section.emptyMessage(filtered: matches != nil),
                                            systemImage: section.symbol)
                 } else {
                     CollectionGrid(files: visible, size: size, square: square,
                                    horizontal: horizontal, position: position, preview: preview,
                                    actions: actions, canReorder: !filtering && matches == nil,
-                                   chatPull: chatPull) { next in
+                                   chatPull: chatPull, animateGIFs: animateGIFs) { next in
                         book.move(next, in: order, undo: undoManager)
                     }
                 }
