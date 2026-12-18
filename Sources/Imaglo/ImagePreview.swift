@@ -50,13 +50,22 @@ struct ImagePreview: View {
                     .padding(12)
             }
             .overlay(alignment: .topTrailing) {
-                Button("お気に入り", systemImage: actions.marks.flags[url]?.contains(.favorite) == true ? "star.fill" : "star") {
-                    actions.mark(.favorite, [url])
-                }
-                .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
-                .foregroundStyle(.yellow).padding(7).background(.black.opacity(0.55), in: Circle())
-                .help("お気に入りを切り替え").padding(12)
+                HStack(spacing: 8) {
+                    if let transfer = actions.transfer {
+                        Button("画像をコピー", systemImage: "doc.on.doc") { transfer.copy([url]) }
+                            .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
+                            .foregroundStyle(.white).padding(7).background(.black.opacity(0.55), in: Circle())
+                            .keyboardShortcut("c").help("画像をコピー")
+                    }
+                    Button("お気に入り", systemImage: actions.marks.flags[url]?.contains(.favorite) == true ? "star.fill" : "star") {
+                        actions.mark(.favorite, [url])
+                    }
+                    .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
+                    .foregroundStyle(.yellow).padding(7).background(.black.opacity(0.55), in: Circle())
+                    .help("お気に入りを切り替え")
+                }.padding(12)
             }
+            .copyFeedback(actions.transfer)
             .contextMenu {
                 ForEach(actions.commands(for: [url]), id: \.title) { command in
                     Button(command.title, systemImage: command.symbol) {

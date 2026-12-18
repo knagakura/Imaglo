@@ -136,6 +136,10 @@ final class GalleryCollectionView: NSCollectionView {
         (item.representedObject as? ImageCommand)?.perform()
     }
 
+    @objc func copy(_ sender: Any?) {
+        (dataSource as? CollectionGrid.Source)?.model.actions.transfer?.copy(selectedFiles)
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             cancelOperation(self)

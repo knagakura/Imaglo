@@ -25,6 +25,7 @@ private enum Location: Hashable {
 
 struct Gallery: View {
     private let catalog = GalleryCatalog.shared
+    @State private var transfer = ImageTransfer()
     @State private var section: GallerySection = .folder
     @State private var searchPresented = false
     @State private var searchText = ""
@@ -33,7 +34,7 @@ struct Gallery: View {
     private var sourceFiles: [URL] { section == .folder ? files : section.members(catalog.marks) }
     private var query: GalleryQuery { GalleryQuery(searchText, files: sourceFiles) }
     private var actions: ImageActions {
-        ImageActions(marks: catalog.marks, mark: catalog.toggle)
+        ImageActions(marks: catalog.marks, transfer: transfer, mark: catalog.toggle)
     }
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
@@ -64,6 +65,7 @@ struct Gallery: View {
     var body: some View {
         GeometryReader { geometry in
             browser
+                .copyFeedback(transfer)
                 .sheet(item: $preview) { target in
                     ImagePreview(url: target.url, actions: actions)
                         .frame(width: max(240, geometry.size.width - 32),

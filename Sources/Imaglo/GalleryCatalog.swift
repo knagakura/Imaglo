@@ -70,6 +70,7 @@ struct ImageCommand {
 @MainActor
 struct ImageActions {
     var marks = MarkSnapshot.empty
+    var transfer: ImageTransfer?
     var mark: (ImageFlags, [URL]) -> Void = { _, _ in }
 
     func commands(for urls: [URL]) -> [ImageCommand] {
@@ -79,10 +80,18 @@ struct ImageActions {
             return ImageCommand(title: all ? remove : add, symbol: all ? off : symbol,
                                 dismissPreview: flag == .hidden) { mark(flag, urls) }
         }
-        return [
+        var commands = [
             toggle(.favorite, "お気に入りに追加", "お気に入りから削除", "star", "star.slash"),
             toggle(.uploaded, "アップロード済みにする", "アップロード済みを解除", "checkmark.circle", "circle"),
             toggle(.hidden, "非表示にする", "再表示する", "eye.slash", "eye")
         ]
+        if let transfer {
+            commands.append(ImageCommand(title: urls.count == 1 ? "画像をコピー" : "ファイルをコピー",
+                                         symbol: "doc.on.doc") { transfer.copy(urls) })
+        }
+        commands.append(ImageCommand(title: "Finderに表示", symbol: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        })
+        return commands
     }
 }
