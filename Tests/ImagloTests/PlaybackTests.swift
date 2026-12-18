@@ -116,7 +116,7 @@ private func makeVideo(_ url: URL) async throws {
     let frame = NSRect(x: 0, y: 0, width: 480, height: 640)
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     defer { window.contentView = nil }
-    let host = NSHostingView(rootView: AnyView(ImagePreview(url: url, actions: ImageActions())))
+    let host = NSHostingView(rootView: AnyView(ImagePreview(target: PreviewTarget(url: url), actions: ImageActions())))
     host.frame = frame
     window.contentView = host
 
@@ -160,7 +160,7 @@ private func makeVideo(_ url: URL) async throws {
     defer { try? FileManager.default.removeItem(at: url) }
     try await makeVideo(url)
     var preview: URL?
-    let model = CollectionGrid(files: [url], size: .small, square: false, preview: { preview = $0 }, commit: { _ in })
+    let model = CollectionGrid(files: [url], size: .small, square: false, preview: { preview = $0.url }, commit: { _ in })
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
     defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
@@ -180,6 +180,189 @@ private func makeVideo(_ url: URL) async throws {
     #expect(preview == url)
     let writer = source.collectionView(grid, pasteboardWriterForItemAt: path)
     #expect(writer as? NSURL == url as NSURL)
+}
+
+@MainActor
+@Test func videoClicksPlayIndependentlyAndDoubleClickOpensPreview() async throws {
+    _ = NSApplication.shared
+    let urls = (0..<2).map { _ in URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov") }
+    defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
+    for url in urls { try await makeVideo(url) }
+    var previews: [PreviewTarget] = []
+    var model = CollectionGrid(files: urls, size: .small, square: true, preview: { previews.append($0) },
+                               commit: { _ in Issue.record("A click must not reorder files") })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 360)
+    let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = scroll
+    defer {
+        CollectionGrid.dismantleNSView(scroll, coordinator: source)
+        window.contentView = nil
+    }
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let tiles = try urls.indices.map { index in
+        try #require(grid.item(at: IndexPath(item: index, section: 0)) as? Tile)
+    }
+    func layer(_ index: Int) -> AVPlayerLayer? {
+        tiles[index].view.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first
+    }
+    let gesture = try #require(grid.gestureRecognizers.compactMap { $0 as? VideoClick }.first)
+    func click(_ index: Int, count: Int = 1) throws {
+        let view = tiles[index].view
+        let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: count, pressure: 1))
+            if type == .leftMouseDown {
+                gesture.mouseDown(with: event)
+                if count == 2 { grid.mouseDown(with: event) }
+            } else {
+                gesture.mouseUp(with: event)
+            }
+        }
+    }
+    #expect(layer(0) == nil && layer(1) == nil)
+    try click(0)
+    try click(1)
+    #expect(previews.isEmpty)
+    #expect(grid.selectedFiles == [urls[1]])
+    let layers = try urls.indices.map { index in try #require(layer(index)) }
+    let players = try layers.map { layer in try #require(layer.player) }
+    #expect(players[0] !== players[1])
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+        if layers.allSatisfy({ $0.isReadyForDisplay }) &&
+           players.allSatisfy({ $0.timeControlStatus == .playing && $0.currentTime().seconds > 0 }) { break }
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    #expect(layers.allSatisfy { $0.isReadyForDisplay && $0.videoGravity == .resizeAspectFill })
+    for index in urls.indices {
+        #expect(!layers[index].bounds.isEmpty)
+        #expect(layers[index].frame == tiles[index].view.bounds)
+    }
+    #expect(players.allSatisfy { $0.isMuted && $0.timeControlStatus == .playing && $0.currentTime().seconds > 0 })
+    try click(0)
+    #expect(players[0].rate == 0 && players[1].rate > 0)
+    model.allowsPlayback = false
+    source.update(model, in: scroll)
+    model.allowsPlayback = true
+    source.update(model, in: scroll)
+    #expect(players[0].rate == 0 && players[1].rate > 0)
+    try click(0)
+    #expect(players[0].rate > 0 && players[1].rate > 0)
+    try click(0, count: 2)
+    #expect(previews.map(\.url) == [urls[0]])
+    let target = try #require(previews.first)
+    #expect(layers[0].player == nil && target.movie?.player === players[0])
+    #expect(players[0].currentItem != nil && players[0].rate == 0)
+    model.allowsPlayback = false
+    source.update(model, in: scroll)
+    #expect(players[1].rate == 0)
+    let sheet = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: AnyView(ImagePreview(target: target, actions: ImageActions())))
+    sheet.contentView = host
+    defer { sheet.contentView = nil }
+    let opened = ContinuousClock.now + .seconds(3)
+    while players[0].timeControlStatus != .playing && ContinuousClock.now < opened {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    #expect(players[0].rate > 0 && !players[0].isMuted)
+    #expect(players[1].rate == 0)
+    host.rootView = AnyView(EmptyView())
+    let closed = ContinuousClock.now + .seconds(2)
+    while players[0].currentItem != nil && ContinuousClock.now < closed {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(15))
+    }
+    #expect(players[0].currentItem == nil && players[0].rate == 0)
+    model.allowsPlayback = true
+    source.update(model, in: scroll)
+    #expect(players[1].rate > 0)
+    tiles[1].prepareForReuse()
+    #expect(layers[1].player == nil && players[1].currentItem == nil)
+    #expect(!window.isVisible)
+}
+
+@MainActor
+@Test func videoClickRejectsDragsModifiersAndReusedTiles() throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+    let model = CollectionGrid(files: [url], size: .small, square: false, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 400, height: 480)
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let tile = try #require(grid.item(at: IndexPath(item: 0, section: 0)) as? Tile)
+    let gesture = try #require(grid.gestureRecognizers.compactMap { $0 as? VideoClick }.first)
+    #expect(gesture.delaysPrimaryMouseButtonEvents)
+    let point = tile.view.convert(NSPoint(x: 40, y: 40), to: nil)
+    func mouse(_ type: NSEvent.EventType, flags: NSEvent.ModifierFlags = [], dx: CGFloat = 0) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: point.x + dx, y: point.y),
+            modifierFlags: flags, timestamp: 1, windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    }
+    let down = try mouse(.leftMouseDown)
+    let up = try mouse(.leftMouseUp)
+    for flags: NSEvent.ModifierFlags in [.command, .shift, .option, .control] {
+        gesture.mouseDown(with: try mouse(.leftMouseDown, flags: flags))
+        gesture.mouseUp(with: up)
+        #expect(grid.selectedFiles.isEmpty)
+    }
+    gesture.mouseDown(with: down)
+    gesture.mouseDragged(with: try mouse(.leftMouseDragged, dx: 10))
+    gesture.mouseUp(with: up)
+    #expect(grid.selectedFiles.isEmpty)
+    gesture.mouseDown(with: down)
+    tile.refresh { _, _ in }
+    gesture.mouseUp(with: up)
+    #expect(grid.selectedFiles.isEmpty)
+    gesture.mouseDown(with: down)
+    gesture.mouseUp(with: up)
+    #expect(grid.selectedFiles == [url])
+    let layer = try #require(tile.view.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first)
+    #expect(layer.videoGravity == .resizeAspect)
+    tile.crop(true)
+    #expect(layer.videoGravity == .resizeAspectFill)
+    tile.clear()
+    #expect(layer.superlayer == nil && layer.player == nil)
+}
+
+@MainActor
+@Test func pausingBeforeVideoLoadsAndRebindingDoesNotStartPlayback() async throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await makeVideo(url)
+    let tile = Tile()
+    defer { tile.clear() }
+    tile.show(url, square: false) { _, _ in }
+    tile.toggleVideo()
+    tile.toggleVideo()
+    let player = try #require(tile.view.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first?.player)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while player.currentItem == nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(player.currentItem != nil && player.rate == 0)
+    tile.toggleVideo()
+    #expect(player.rate > 0)
+    tile.refresh { _, _ in }
+    #expect(player.currentItem == nil)
+    tile.toggleVideo()
+    let pending = try #require(tile.view.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first?.player)
+    tile.show(url.appendingPathExtension("jpg"), square: true) { _, _ in }
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(pending.currentItem == nil && pending.rate == 0)
+    #expect(tile.videoRequest == nil)
 }
 
 @MainActor

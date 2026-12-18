@@ -231,7 +231,7 @@ func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) thr
     #expect(commits.count == 1)
     var opened: [URL] = []
     model = CollectionGrid(files: reordered, size: .tiny, square: square,
-                           horizontal: horizontal, preview: { opened.append($0) }, commit: { _ in })
+                           horizontal: horizontal, preview: { opened.append($0.url) }, commit: { _ in })
     source.update(model, in: scroll)
     grid.layoutSubtreeIfNeeded()
     #expect(grid.item(at: path(0)) === stationary)

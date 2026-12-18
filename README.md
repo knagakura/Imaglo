@@ -98,7 +98,9 @@ In both row views, images share a height and keep their natural proportions unle
 
 **GIF** and **Videos** (`動画`) bring together matching files from Downloads and Generated Images, regardless of which tab you visited last. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its source for the life of the window. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
-GIFs also appear in the image gallery. They animate in visible tiles and in the full preview. Videos show a still frame until you open them. Double-click or press <kbd>Space</kbd> to play a video on repeat, then <kbd>Esc</kbd> to close it. Playback depends on the formats and codecs supported by macOS.
+GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
+
+Click a video to loop it silently in place. Click it again to pause, or click another video to watch both side by side. Double-click or press <kbd>Space</kbd> to continue in a larger player with sound. Other videos pause until you close the preview with <kbd>Esc</kbd>. Playback depends on the formats and codecs supported by macOS.
 
 <details>
 <summary>Which files appear?</summary>
@@ -131,7 +133,8 @@ Refreshing keeps the gallery in view. Pull down at the top until the arrow chang
 | Toggle favorites for the selection | <kbd>F</kbd> |
 | Copy one full-resolution image, a video file, or several files | <kbd>⌘C</kbd> |
 | Reveal the selection in Finder | Right-click → **Finderに表示** |
-| Preview an image or play a video | Double-click it or select it and press <kbd>Space</kbd> |
+| Play or pause a video in place | Click its thumbnail |
+| Enlarge an image or video | Double-click it or select it and press <kbd>Space</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
 | Scroll in By Date or By Chat | Swipe across an unselected image to scroll the row, or vertically to browse days or chats |
 | Drag an image in a row | Select it first or hold briefly before dragging |

@@ -105,7 +105,7 @@ func refreshCarriesVisibleThumbnailsAndSelectionToNewSlots(horizontal: Bool, squ
     let originalDate = try #require(before.modified[listed])
     load.finish(load.request, modified: before.modified)
     let initial = CollectionGrid(files: before.files, size: .tiny, square: false,
-                                 animateGIFs: false, snapshot: load.displayed, commit: { _ in })
+                                 allowsPlayback: false, snapshot: load.displayed, commit: { _ in })
     let source = initial.makeCoordinator()
     let scroll = initial.makeScrollView(source: source)
     defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }

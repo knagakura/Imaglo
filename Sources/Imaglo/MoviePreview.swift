@@ -7,7 +7,10 @@ final class MoviePlayback {
     private var looper: AVPlayerLooper?
     private var observation: NSKeyValueObservation?
     private var request = UUID()
-    private(set) var failed = false
+    @ObservationIgnored var onFailure: (() -> Void)?
+    private(set) var failed = false {
+        didSet { if failed { onFailure?() } }
+    }
 
     nonisolated static func poster(_ url: URL, maxPixels: Int) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
@@ -17,7 +20,7 @@ final class MoviePlayback {
         return try? await generator.image(at: .zero).image
     }
 
-    func start(_ url: URL) async {
+    func start(_ url: URL, autoplay: Bool = true) async {
         stop()
         let pending = request
         failed = false
@@ -44,7 +47,7 @@ final class MoviePlayback {
                 self.failed = true
             }
         }
-        player.play()
+        if autoplay { player.play() }
     }
 
     func stop() {
@@ -56,6 +59,56 @@ final class MoviePlayback {
         looper = nil
         player.removeAllItems()
     }
+}
+
+/// One per activated tile. A sheet may suspend the grid without undoing a user's pause.
+@MainActor
+final class InlineMovie {
+    private let playback = MoviePlayback()
+    let layer: AVPlayerLayer
+    private var loading: Task<Void, Never>?
+    private(set) var playing = true
+    var suspended = false {
+        didSet { updatePlayback() }
+    }
+
+    init(url: URL, above poster: CALayer, square: Bool, onFailure: @escaping () -> Void) {
+        playback.player.isMuted = true
+        layer = AVPlayerLayer(player: playback.player)
+        layer.frame = poster.frame
+        layer.autoresizingMask = poster.autoresizingMask
+        layer.videoGravity = square ? .resizeAspectFill : .resizeAspect
+        poster.superlayer?.insertSublayer(layer, above: poster)
+        playback.onFailure = onFailure
+        loading = Task { [weak self, playback] in
+            guard !Task.isCancelled else { return }
+            await playback.start(url, autoplay: false)
+            guard !Task.isCancelled else { return }
+            self?.updatePlayback()
+        }
+    }
+
+    func toggle() {
+        playing.toggle()
+        updatePlayback()
+    }
+
+    private func updatePlayback() {
+        guard playback.player.currentItem != nil else { return }
+        if playing && !suspended { playback.player.play() }
+        else { playback.player.pause() }
+    }
+
+    func detach() -> MoviePlayback {
+        loading?.cancel()
+        playback.onFailure = nil
+        playback.player.pause()
+        layer.player = nil
+        layer.removeFromSuperlayer()
+        return playback
+    }
+
+    deinit { loading?.cancel() }
 }
 
 // Refer to AVPlayerView directly so the release executable links AVKit.
@@ -86,7 +139,12 @@ private struct MoviePlayerView: NSViewRepresentable {
 
 struct MoviePreview: View {
     let url: URL
-    @State private var playback = MoviePlayback()
+    @State private var playback: MoviePlayback
+
+    init(target: PreviewTarget) {
+        url = target.url
+        _playback = State(initialValue: target.movie ?? MoviePlayback())
+    }
 
     var body: some View {
         ZStack {
@@ -97,7 +155,14 @@ struct MoviePreview: View {
                     .accessibilityLabel(url.lastPathComponent)
             }
         }
-        .task(id: url) { await playback.start(url) }
+        .task(id: url) {
+            playback.player.isMuted = false
+            if playback.player.currentItem != nil {
+                playback.player.play()
+            } else {
+                await playback.start(url)
+            }
+        }
         .onDisappear { playback.stop() }
     }
 }

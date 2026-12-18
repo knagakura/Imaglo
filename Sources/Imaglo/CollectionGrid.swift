@@ -1,6 +1,50 @@
 import SwiftUI
 import GalleryCore
 import QuickLookThumbnailing
+import AVFoundation
+
+// Release the original events to NSCollectionView for drags, modified clicks and previews.
+final class VideoClick: NSGestureRecognizer {
+    private var pressed: ImageRequest?
+    private var start = CGPoint.zero
+
+    override func reset() {
+        pressed = nil
+        super.reset()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        pressed = nil
+        guard event.clickCount == 1,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              let grid = view as? GalleryCollectionView,
+              let path = grid.indexPathForItem(at: grid.convert(event.locationInWindow, from: nil)),
+              let tile = grid.item(at: path) as? Tile, let request = tile.videoRequest else {
+            state = .failed
+            return
+        }
+        pressed = request
+        start = event.locationInWindow
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        super.mouseDragged(with: event)
+        let point = event.locationInWindow
+        if max(abs(point.x - start.x), abs(point.y - start.y)) >= 4 {
+            pressed = nil
+            state = .failed
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        guard let pressed, let grid = view as? GalleryCollectionView else { return }
+        self.pressed = nil
+        state = .ended
+        grid.clickVideo(pressed, at: grid.convert(event.locationInWindow, from: nil))
+    }
+}
 
 final class GalleryCollectionView: NSCollectionView {
     private var drag: (number: Int, indices: IndexSet)?
@@ -94,18 +138,32 @@ final class GalleryCollectionView: NSCollectionView {
         }
     }
 
-    @discardableResult
-    func preview(at path: IndexPath) -> Bool {
+    private func currentTile(at path: IndexPath) -> Tile? {
         guard drag == nil, let source = dataSource as? CollectionGrid.Source,
               source.model.files.indices.contains(path.item),
               let tile = item(at: path) as? Tile, let url = tile.url,
-              url == source.model.files[path.item] else { return false }
-        source.model.preview(url)
+              url == source.model.files[path.item] else { return nil }
+        return tile
+    }
+
+    fileprivate func clickVideo(_ pressed: ImageRequest, at point: CGPoint) {
+        guard let path = indexPathForItem(at: point),
+              let tile = currentTile(at: path), tile.videoRequest == pressed else { return }
+        window?.makeFirstResponder(self)
+        selectionIndexPaths = [path]
+        tile.toggleVideo()
+    }
+
+    @discardableResult
+    func preview(at path: IndexPath) -> Bool {
+        guard let source = dataSource as? CollectionGrid.Source,
+              let tile = currentTile(at: path), let url = tile.url else { return false }
+        source.model.preview(PreviewTarget(url: url, movie: tile.detachMovie()))
         return true
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2,
+        if event.clickCount == 2, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
            let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)),
            preview(at: path) { return }
         super.mouseDown(with: event)
@@ -165,11 +223,11 @@ struct CollectionGrid: NSViewRepresentable {
     let square: Bool
     var horizontal = false
     var position = ScrollOffset()
-    var preview: (URL) -> Void = { _ in }
+    var preview: (PreviewTarget) -> Void = { _ in }
     var actions = ImageActions()
     var canReorder = true
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
-    var animateGIFs = true
+    var allowsPlayback = true
     var snapshot: GalleryLoad.Snapshot?
     let commit: ([URL]) -> Void
 
@@ -207,6 +265,10 @@ struct CollectionGrid: NSViewRepresentable {
             let pan = ChatRowPan(target: nil, action: nil)
             pan.delaysPrimaryMouseButtonEvents = true
             grid.addGestureRecognizer(pan)
+        } else {
+            let click = VideoClick(target: nil, action: nil)
+            click.delaysPrimaryMouseButtonEvents = true
+            grid.addGestureRecognizer(click)
         }
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask(.move, forLocal: true)
@@ -299,8 +361,8 @@ struct CollectionGrid: NSViewRepresentable {
                 })
             }
             next.updateLayout(from: previous, in: grid)
-            if previous.animateGIFs != next.animateGIFs {
-                for case let tile as Tile in grid.visibleItems() { tile.setAnimation(next.animateGIFs) }
+            if previous.allowsPlayback != next.allowsPlayback {
+                for case let tile as Tile in grid.visibleItems() { tile.setAnimation(next.allowsPlayback) }
             }
             if previous.actions.marks.revision != next.actions.marks.revision {
                 for case let tile as Tile in grid.visibleItems() {
@@ -370,7 +432,7 @@ struct CollectionGrid: NSViewRepresentable {
         }
 
         private func bind(_ tile: Tile, url: URL, in grid: NSCollectionView, thumbnail: CGImage? = nil) {
-            tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.animateGIFs) { [weak self, weak grid] url, ratio in
+            tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.allowsPlayback) { [weak self, weak grid] url, ratio in
                 if let grid { self?.measure(url, ratio: ratio, grid: grid) }
             }
             tile.setFlags(model.actions.marks.flags[url] ?? [])
@@ -477,6 +539,9 @@ final class Tile: NSCollectionViewItem {
     private(set) var animation: Task<Void, Never>?
     private var animate = false
     private var isVideo = false
+    var videoRequest: ImageRequest? { isVideo && animate ? current : nil }
+    private var movie: InlineMovie?
+    private var flags: ImageFlags = []
     private var square = false
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
@@ -491,11 +556,12 @@ final class Tile: NSCollectionViewItem {
     private var badges: [CALayer] = []
 
     func setFlags(_ flags: ImageFlags) {
+        self.flags = flags
         guard !badges.isEmpty || !flags.isEmpty || isVideo else { return }
         badges.forEach { $0.removeFromSuperlayer() }
         badges.removeAll()
         let symbols: [(Bool, String, NSColor)] = [
-            (isVideo, "play.fill", .white),
+            (isVideo, movie?.playing == true ? "pause.fill" : "play.fill", .white),
             (flags.contains(.favorite), "star.fill", .systemYellow),
             (flags.contains(.uploaded), "checkmark", .white)
         ]
@@ -530,6 +596,7 @@ final class Tile: NSCollectionViewItem {
         cropTask = nil
         photo.contents = thumbnail
         photo.contentsGravity = square ? .resizeAspectFill : .resizeAspect
+        movie?.layer.videoGravity = square ? .resizeAspectFill : .resizeAspect
         guard square, let thumbnail, thumbnail.width != thumbnail.height, let request = current,
               !FolderMedia.gifs.includes(request.url) else { return }
         cropTask = Task(priority: .utility) { [weak self] in
@@ -539,8 +606,31 @@ final class Tile: NSCollectionViewItem {
         }
     }
 
+    func toggleVideo() {
+        guard let request = videoRequest else { return }
+        if let movie {
+            movie.toggle()
+        } else {
+            movie = InlineMovie(url: request.url, above: photo, square: square) { [weak self] in
+                guard let self, self.current == request else { return }
+                self.detachMovie()?.stop()
+                self.surface.toolTip = "動画を再生できませんでした"
+            }
+            surface.toolTip = request.url.lastPathComponent
+        }
+        setFlags(flags)
+    }
+
+    func detachMovie() -> MoviePlayback? {
+        guard let movie else { return nil }
+        self.movie = nil
+        if isVideo { setFlags(flags) }
+        return movie.detach()
+    }
+
     func setAnimation(_ enabled: Bool) {
         animate = enabled
+        movie?.suspended = !enabled
         animation?.cancel()
         animation = nil
         guard enabled, let request = current, thumbnail != nil, FolderMedia.gifs.includes(request.url) else { return }
@@ -578,6 +668,7 @@ final class Tile: NSCollectionViewItem {
 
     func refresh(measured: @escaping (URL, CGFloat) -> Void) {
         guard let current else { return }
+        detachMovie()?.stop()
         ThumbnailQueue.shared.cancel(current)
         cropTask?.cancel()
         animation?.cancel()
@@ -600,8 +691,9 @@ final class Tile: NSCollectionViewItem {
     }
 
     func clear() {
-        setAnimation(false)
         isVideo = false
+        detachMovie()?.stop()
+        setAnimation(false)
         setFlags([])
         cropTask?.cancel()
         cropTask = nil

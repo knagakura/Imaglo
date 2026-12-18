@@ -4,6 +4,7 @@ import GalleryCore
 
 struct PreviewTarget: Identifiable {
     let url: URL
+    var movie: MoviePlayback?
     var id: URL { url }
 }
 
@@ -26,7 +27,8 @@ enum PreviewDecoder {
 }
 
 struct ImagePreview: View {
-    let url: URL
+    let target: PreviewTarget
+    private var url: URL { target.url }
     let actions: ImageActions
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
@@ -40,7 +42,7 @@ struct ImagePreview: View {
             ZStack {
                 Color.black
                 if video {
-                    MoviePreview(url: url)
+                    MoviePreview(target: target)
                 } else if let image {
                     Image(image, scale: scale, label: Text(url.lastPathComponent))
                         .resizable().scaledToFit()

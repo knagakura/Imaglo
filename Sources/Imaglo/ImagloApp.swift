@@ -97,9 +97,9 @@ struct Gallery: View {
     @State private var rows: [GalleryRow] = []
     @State private var preview: PreviewTarget?
 
-    private func showPreview(_ url: URL) {
+    private func showPreview(_ target: PreviewTarget) {
         pull.cancel()
-        preview = PreviewTarget(url: url)
+        preview = target
     }
 
     private var atTop: Bool {
@@ -130,7 +130,7 @@ struct Gallery: View {
             browser(width: geometry.size.width)
                 .copyFeedback(transfer)
                 .sheet(item: $preview) { target in
-                    ImagePreview(url: target.url, actions: shuffle == nil ? actions : shuffleActions)
+                    ImagePreview(target: target, actions: shuffle == nil ? actions : shuffleActions)
                         .frame(width: max(240, geometry.size.width - 32),
                                height: max(160, geometry.size.height - 64))
                 }
@@ -312,7 +312,7 @@ struct Gallery: View {
                                         matches: matches, filtering: !searchText.isEmpty,
                                         scope: orderScope,
                                         files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
-                                        animateGIFs: !showsRows && shuffle == nil && preview == nil, snapshot: load.displayed)
+                                        allowsPlayback: !showsRows && shuffle == nil && preview == nil, snapshot: load.displayed)
                                 .opacity(showsRows || shuffle != nil ? 0 : 1)
                                 .allowsHitTesting(!showsRows && shuffle == nil)
                                 .accessibilityHidden(showsRows || shuffle != nil)
@@ -320,7 +320,7 @@ struct Gallery: View {
                         if let shuffle {
                             CollectionGrid(files: shuffle.files, size: size, square: square,
                                            position: shufflePosition, preview: showPreview, actions: shuffleActions,
-                                           canReorder: false, animateGIFs: preview == nil, snapshot: load.displayed, commit: { _ in })
+                                           canReorder: false, allowsPlayback: preview == nil, snapshot: load.displayed, commit: { _ in })
                                 .id(shuffle.id)
                                 .task { shufflePosition.focus() }
                                 .onChange(of: candidates, initial: true) { _, available in
@@ -413,7 +413,7 @@ struct Gallery: View {
                                         matches: matches, filtering: !searchText.isEmpty,
                                         scope: row.id.orderScope, files: row.images, size: size, square: square,
                                         horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
-                                        preview: showPreview, chatPull: rowPull, animateGIFs: showsRows && preview == nil,
+                                        preview: showPreview, chatPull: rowPull, allowsPlayback: showsRows && preview == nil,
                                         snapshot: load.displayed)
                                 .frame(height: CGFloat(size.rawValue) + 16)
                         }
@@ -501,9 +501,9 @@ private struct OrderedGrid: View {
     let square: Bool
     var horizontal = false
     let position: ScrollOffset
-    let preview: (URL) -> Void
+    let preview: (PreviewTarget) -> Void
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
-    let animateGIFs: Bool
+    let allowsPlayback: Bool
     let snapshot: GalleryLoad.Snapshot?
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
@@ -535,7 +535,7 @@ private struct OrderedGrid: View {
                     CollectionGrid(files: visible, size: size, square: square,
                                    horizontal: horizontal, position: position, preview: preview,
                                    actions: actions, canReorder: !filtering && matches == nil,
-                                   chatPull: chatPull, animateGIFs: animateGIFs, snapshot: snapshot) { next in
+                                   chatPull: chatPull, allowsPlayback: allowsPlayback, snapshot: snapshot) { next in
                         book.move(next, in: order, undo: undoManager)
                     }
                 }
