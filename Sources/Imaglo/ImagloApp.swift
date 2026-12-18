@@ -197,6 +197,10 @@ struct Gallery: View {
 }
 
 private struct OrderedGrid: View {
+    private static let orders = Bundle.main.bundleIdentifier == "local.imaglo.viewer.preview"
+        ? OrderStore(directory: URL.applicationSupportDirectory.appending(path: "Imaglo Preview/Orders"))
+        : OrderStore.shared
+
     let scope: String
     let files: [URL]
     let size: TileSize
@@ -222,7 +226,7 @@ private struct OrderedGrid: View {
                         // Coalesce rapid drops without letting an older write undo a newer one.
                         while let latest = self.order, latest != persisted {
                             do {
-                                try await OrderStore.shared.save(latest, scope: scope)
+                                try await Self.orders.save(latest, scope: scope)
                                 persisted = latest
                             } catch {
                                 if self.order == latest {
@@ -240,7 +244,7 @@ private struct OrderedGrid: View {
         }
         .task(id: scope) {
             guard order == nil else { return }
-            let restored = await OrderStore.shared.restore(files, scope: scope)
+            let restored = await Self.orders.restore(files, scope: scope)
             if !Task.isCancelled { order = restored }
         }
         .alert("並び順を保存できませんでした", isPresented: Binding(
