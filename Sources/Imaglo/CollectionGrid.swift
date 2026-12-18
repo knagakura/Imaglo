@@ -193,6 +193,7 @@ struct CollectionGrid: NSViewRepresentable {
         let scroll = RestoringScrollView()
         scroll.hasVerticalScroller = !horizontal
         scroll.hasHorizontalScroller = horizontal
+        if !horizontal { scroll.verticalScrollElasticity = .allowed }
         scroll.restore = position.point
         let grid = GalleryCollectionView(frame: scroll.contentView.bounds)
         position.grid = grid

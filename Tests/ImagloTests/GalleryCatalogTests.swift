@@ -37,3 +37,19 @@ import Testing
     #expect(GallerySection.folder.orderScope(folder: a) == "folder:" + a.path)
     #expect(GallerySection.favorites.orderScope(folder: b) == "album:star")
 }
+
+@Test func mediaTabsNeverInheritTheLastImageLocation() throws {
+    let downloads = URL.temporaryDirectory.appendingPathComponent("downloads")
+    let generated = URL.temporaryDirectory.appendingPathComponent("generated")
+    let choices: [GallerySection: MediaSource] = [.videos: .folder(generated)]
+    for previous in [nil, downloads, generated] {
+        let defaultMovie = try #require(GallerySection.videos.source(browsing: previous, choices: [:]))
+        #expect(defaultMovie == .combined)
+        #expect(GallerySection.videos.orderScope(folder: defaultMovie.folderURL) == "videos:combined")
+        #expect(GallerySection.videos.source(browsing: previous, choices: choices) == .folder(generated))
+        #expect(GallerySection.gifs.source(browsing: previous, choices: choices) == .combined)
+        #expect(GallerySection.folder.source(browsing: previous, choices: choices) == previous.map(MediaSource.folder))
+        #expect(GallerySection.favorites.source(browsing: previous, choices: choices) == nil)
+    }
+    #expect(GallerySection.videos.orderScope(folder: generated) == "videos:" + generated.path)
+}

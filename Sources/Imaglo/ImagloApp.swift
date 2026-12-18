@@ -27,6 +27,9 @@ struct Gallery: View {
     private let catalog = GalleryCatalog.shared
     @State private var transfer = ImageTransfer()
     @State private var section: GallerySection = .folder
+    @State private var mediaSources: [GallerySection: MediaSource] = [:]
+    private var source: MediaSource? { section.source(browsing: folder, choices: mediaSources) }
+    private var orderScope: String { section.orderScope(folder: source?.folderURL) }
     @State private var searchPresented = false
     @State private var searchText = ""
     @State private var matches: Set<URL>?
@@ -148,9 +151,44 @@ struct Gallery: View {
     }
 
     private var title: String {
-        let name = library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo"
-        if section == .folder { return name }
-        return section.media == nil ? section.rawValue : name + " · " + section.rawValue
+        if section != .folder { return section.rawValue }
+        return library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo"
+    }
+
+    private func selectMediaSource(_ next: MediaSource) {
+        guard section.hasSourcePicker, source != next else { return }
+        pull.cancel()
+        resetOrdering()
+        mediaSources[section] = next
+        gridPosition = ScrollOffset()
+        load = GalleryLoad()
+    }
+
+    private var sourceMenu: some View {
+        let current = source ?? .combined
+        let downloads = MediaSource.folder(library.downloadsRoot)
+        let generated = MediaSource.folder(library.generatedRoot)
+        let combined = "Downloads + 生成画像"
+        let name = current == generated ? "生成画像" : current.folderURL?.lastPathComponent ?? combined
+        return Menu {
+            Picker("表示元", selection: Binding(get: { current }, set: selectMediaSource)) {
+                Text(combined).tag(MediaSource.combined)
+                Text("Downloads").tag(downloads)
+                Text("生成画像").tag(generated)
+                if let custom = current.folderURL, current != downloads && current != generated {
+                    Text(custom.lastPathComponent).tag(current)
+                }
+            }.pickerStyle(.inline)
+            Divider()
+            Button("フォルダを選択…") {
+                if let url = FolderPicker.choose(initial: current.folderURL ?? folder) {
+                    selectMediaSource(.folder(url.standardizedFileURL))
+                }
+            }
+        } label: {
+            Text(name).lineLimit(1).truncationMode(.middle)
+        }
+        .help("表示元: " + (current.folderURL?.path ?? combined))
     }
 
     private func locationPicker(compact: Bool = false) -> some View {
@@ -162,7 +200,6 @@ struct Gallery: View {
                     if let url { openFolder(url) } else { choose() }
                 case .album(let album):
                     guard section != album else { return }
-                    if album.media != nil && folder == nil { folder = .downloadsDirectory }
                     byChat = false
                     section = album
                     gridPosition = ScrollOffset()
@@ -258,7 +295,7 @@ struct Gallery: View {
                     ZStack {
                         OrderedGrid(book: book, section: section, actions: actions,
                                     matches: matches, filtering: !searchText.isEmpty,
-                                    scope: section.orderScope(folder: folder),
+                                    scope: orderScope,
                                     files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
                                     animateGIFs: !byChat && shuffle == nil && preview == nil, snapshot: load.displayed)
                             .opacity(byChat || shuffle != nil ? 0 : 1)
@@ -282,7 +319,7 @@ struct Gallery: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(PullRegion(pull: pull, atTop: { !load.loading && atTop }, refresh: refreshFromTop))
                     .overlay(alignment: .top) { PullIndicator(pull: pull, load: load, retry: refresh) }
-                    .id(section.orderScope(folder: folder))
+                    .id(orderScope)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -290,6 +327,7 @@ struct Gallery: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(title)
         .toolbar {
+            if section.hasSourcePicker { sourceMenu.disabled(shuffle != nil) }
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
             Button("検索", systemImage: "magnifyingglass") {
@@ -315,7 +353,7 @@ struct Gallery: View {
             let next = try? await query.matches()
             if !Task.isCancelled { matches = next }
         }
-        .task(id: load.request) { [request = load.request, folder, section] in
+        .task(id: load.request) { [request = load.request, folder, section, source] in
             guard load.loading else { return }
             if section == .folder && folder == nil {
                 load.finish(request)
@@ -324,11 +362,11 @@ struct Gallery: View {
             do {
                 try await catalog.refresh()
                 guard request == load.request, !Task.isCancelled else { return }
-                guard let media = section.media, let folder else {
+                guard let media = section.media, let source else {
                     load.finish(request)
                     return
                 }
-                let result = try await library.snapshot(in: folder, media: media)
+                let result = try await library.snapshot(from: source, media: media)
                 guard request == load.request, !Task.isCancelled else { return }
                 files = result.files
                 rows = result.rows
@@ -372,6 +410,7 @@ struct Gallery: View {
                         geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
                     } action: { chatAtTop = $0 }
                 }.scrollPosition(id: $topChat, anchor: .top)
+                    .scrollBounceBehavior(.always, axes: .vertical)
             }
         } else if byChat {
             ProgressView()

@@ -92,7 +92,7 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 
 **Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. With square cropping off, images share a height and keep their natural proportions. Each row keeps its own order, independent of the combined gallery.
 
-**GIF** and **Videos** (`動画`) show matching files from the current folder, or Downloads if you haven't chosen a folder yet. Each tab has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
+**GIF** and **Videos** (`動画`) bring together matching files from Downloads and Generated Images, regardless of which tab you visited last. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its source for the life of the window. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
 GIFs also appear in the image gallery. They animate in visible tiles and in the full preview. Videos show a still frame until you open them. Double-click or press <kbd>Space</kbd> to play a video on repeat, then <kbd>Esc</kbd> to close it. Playback depends on the formats and codecs supported by macOS.
 
@@ -116,7 +116,7 @@ Use the **sort menu** to switch between manual order, newest first, and natural 
 
 ## Controls
 
-Refreshing keeps the gallery in view. A small spinner appears at the top while Imaglo checks for changes. If the scan fails, you can retry without losing the current view.
+Refreshing keeps the gallery in view. Pull down at the top until the arrow changes color, then release. Supported trackpads give a single tactile cue. Pull back before releasing to cancel. A small spinner appears at the top while Imaglo checks for changes. If the scan fails, you can retry without losing the current view.
 
 | Action | Mouse or keyboard |
 | :--- | :--- |

@@ -39,18 +39,28 @@ final class PullToRefresh {
     enum Phase { case began, changed, ended, cancelled, wheel }
     private static let threshold: CGFloat = 72
     private var distance: CGFloat = 0
+    private(set) var armed = false
+    private var signalled = false
     private var tracking = false
     private var wheelEnd: Task<Void, Never>?
     var progress: CGFloat { min(distance / Self.threshold, 1) }
+    var offset: CGFloat {
+        // Match the diminishing travel of the native elastic scroll at the edge.
+        let remaining = 1 - progress
+        return -34 * remaining * remaining + max(0, distance - Self.threshold) * 0.25
+    }
 
     func cancel() {
         wheelEnd?.cancel()
         wheelEnd = nil
         tracking = false
+        signalled = false
+        if armed { armed = false }
         if distance != 0 { distance = 0 }
     }
 
     func receive(_ phase: Phase, dx: CGFloat = 0, dy: CGFloat = 0, atTop: Bool,
+                 feedback: () -> Void = {},
                  refresh: @escaping () -> Void) {
         if phase == .cancelled { cancel(); return }
         if phase == .began || (phase == .wheel && wheelEnd == nil) {
@@ -66,19 +76,31 @@ final class PullToRefresh {
                 self?.finish(refresh)
             }
         }
-        if tracking && (!atTop || (abs(dx) > abs(dy) && abs(dx) >= 2)) {
+        let sideways = abs(dx) > abs(dy) && abs(dx) >= (distance < 10 ? 2 : 12)
+        if tracking && (!atTop || sideways) {
             tracking = false
+            if armed { armed = false }
             if distance != 0 { distance = 0 }
         }
         if tracking {
             distance = min(Self.threshold + 20, max(0, distance + dy))
             if distance == 0 && dy < 0 { tracking = false }
+            // Keep the release armed through small reversals as the fingers lift.
+            if !armed && distance >= Self.threshold {
+                armed = true
+                if !signalled && phase != .wheel && phase != .ended {
+                    signalled = true
+                    feedback()
+                }
+            } else if armed && distance <= Self.threshold - 12 {
+                armed = false
+            }
         }
         if phase == .ended { finish(refresh) }
     }
 
     private func finish(_ refresh: () -> Void) {
-        let ready = tracking && distance >= Self.threshold
+        let ready = tracking && armed
         cancel()
         if ready { refresh() }
     }
@@ -88,31 +110,47 @@ struct PullIndicator: View {
     let pull: PullToRefresh
     let load: GalleryLoad
     let retry: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if load.loading || pull.progress > 0 {
-            ZStack {
-                if load.loading {
-                    ProgressView().controlSize(.small).accessibilityLabel("再読み込み中")
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .rotationEffect(.degrees(Double(pull.progress - 1) * 270))
-                        .foregroundStyle(pull.progress == 1 ? Color.accentColor : Color.secondary)
+        let active = load.loading || pull.progress > 0
+        let progress = load.loading ? 1 : pull.progress
+        ZStack {
+            if active {
+                ZStack {
+                    if load.loading {
+                        ProgressView().controlSize(.small).accessibilityLabel("再読み込み中")
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .semibold))
+                            .rotationEffect(.degrees(reduceMotion ? 0 : Double(progress - 1) * 250))
+                            .foregroundStyle(pull.armed ? Color.accentColor : Color.secondary)
+                            .scaleEffect(reduceMotion || !pull.armed ? 1 : 1.12)
+                            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: pull.armed)
+                    }
                 }
+                .frame(width: 30, height: 30)
+                .background(.regularMaterial, in: Circle())
+                .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                .opacity(min(1, progress * 2))
+                .offset(y: reduceMotion || load.loading ? 0 : pull.offset)
+                .allowsHitTesting(false)
+                .transition(.asymmetric(insertion: .identity, removal: reduceMotion
+                    ? .opacity : .opacity.combined(with: .offset(y: -20))))
+            } else if let failure = load.failure {
+                Button("更新できませんでした。再試行", systemImage: "arrow.clockwise", action: retry)
+                    .buttonStyle(.plain).font(.callout)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.regularMaterial, in: Capsule())
+                    .help(failure)
             }
-            .frame(width: 30, height: 30)
-            .background(.regularMaterial, in: Circle())
-            .opacity(load.loading ? 1 : pull.progress)
-            .padding(.top, 6)
-            .allowsHitTesting(false)
-        } else if let failure = load.failure {
-            Button("更新できませんでした。再試行", systemImage: "arrow.clockwise", action: retry)
-                .buttonStyle(.plain).font(.callout)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.top, 6).help(failure)
         }
+        .frame(minWidth: 44, minHeight: 44, maxHeight: 44)
+        .padding(.horizontal, 8)
+        .clipped()
+        .allowsHitTesting(!active && load.failure != nil)
+        .animation(.smooth(duration: 0.16), value: load.loading)
+        .animation(active ? nil : .smooth(duration: 0.22), value: active)
     }
 }
 
@@ -147,7 +185,11 @@ struct PullRegion: NSViewRepresentable {
             let y = event.scrollingDeltaY
             let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 24
             let delta = scale == 1 ? y : min(scale, max(-scale, y * scale))
-            model.pull.receive(phase, dx: x * scale, dy: delta, atTop: model.atTop(), refresh: model.refresh)
+            model.pull.receive(phase, dx: x * scale, dy: delta, atTop: model.atTop(), feedback: {
+                if event.hasPreciseScrollingDeltas {
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+            }, refresh: model.refresh)
         }
     }
 

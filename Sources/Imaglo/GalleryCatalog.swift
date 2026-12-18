@@ -29,12 +29,19 @@ enum GallerySection: String, CaseIterable {
         }
     }
 
+    var hasSourcePicker: Bool { self == .gifs || self == .videos }
+
+    func source(browsing folder: URL?, choices: [GallerySection: MediaSource]) -> MediaSource? {
+        if hasSourcePicker { return choices[self] ?? .combined }
+        return self == .folder ? folder.map(MediaSource.folder) : nil
+    }
+
     func orderScope(folder: URL?) -> String {
         let path = folder?.path ?? ""
         switch self {
         case .folder: return "folder:" + path
-        case .gifs: return "gifs:" + path
-        case .videos: return "videos:" + path
+        case .gifs: return "gifs:" + (folder?.path ?? "combined")
+        case .videos: return "videos:" + (folder?.path ?? "combined")
         default: return "album:" + symbol
         }
     }

@@ -19,12 +19,27 @@ public struct ChatRow: Identifiable, Sendable {
     public let images: [URL]
 }
 
+public enum MediaSource: Hashable, Sendable {
+    case combined
+    case folder(URL)
+
+    public var folderURL: URL? {
+        if case .folder(let url) = self { return url }
+        return nil
+    }
+}
+
 public actor Library {
     public nonisolated let generatedRoot: URL
+    public nonisolated let downloadsRoot: URL
 
-    public init(generatedRoot: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".codex/generated_images", isDirectory: true)) {
+    public init(
+        generatedRoot: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".codex/generated_images", isDirectory: true),
+        downloadsRoot: URL = .downloadsDirectory
+    ) {
         self.generatedRoot = generatedRoot.standardizedFileURL
+        self.downloadsRoot = downloadsRoot.standardizedFileURL
     }
 
     public nonisolated func supportsChats(in folder: URL?) -> Bool {
@@ -33,9 +48,37 @@ public actor Library {
 
     public func snapshot(in folder: URL, media: FolderMedia = .images) throws
         -> (files: [URL], rows: [ChatRow], modified: [URL: Date]) {
-        let direct = try files(in: folder, media: media)
-        let groups = try chats(in: folder, direct: direct, media: media)
-        let all = supportsChats(in: folder) ? groups.flatMap(\.images) : direct
+        try snapshot(from: .folder(folder), media: media)
+    }
+
+    public func snapshot(from source: MediaSource, media: FolderMedia) throws
+        -> (files: [URL], rows: [ChatRow], modified: [URL: Date]) {
+        var all: [URL] = []
+        let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
+        var scanned = Set<URL>()
+        for root in roots {
+            try Task.checkCancellation()
+            if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
+            let direct: [URL]
+            do {
+                direct = try files(in: root, media: media)
+            } catch let error as CocoaError where source == .combined &&
+                (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
+                // Generated Images may not exist on this Mac.
+                continue
+            }
+            if supportsChats(in: root) {
+                let groups = try chats(in: root, direct: direct, media: media)
+                all.append(contentsOf: groups.flatMap(\.images))
+            } else {
+                all.append(contentsOf: direct)
+            }
+        }
+        // A generated-image chat may itself be the other selected root.
+        if roots.count > 1 {
+            var paths = Set<String>()
+            all = all.filter { paths.insert($0.path).inserted }
+        }
         var dates = [URL: Date]()
         var modified = [URL: Date]()
         for url in all {
@@ -50,7 +93,7 @@ public actor Library {
             return left == right ? a.path.localizedStandardCompare(b.path) == .orderedAscending : left > right
         }
         try Task.checkCancellation()
-        guard media == .images, supportsChats(in: folder) else { return (sorted, [], modified) }
+        guard media == .images, supportsChats(in: source.folderURL) else { return (sorted, [], modified) }
         // The first occurrence of each chat is its newest image.
         var order = [URL]()
         var buckets = [URL: [URL]]()

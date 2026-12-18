@@ -141,6 +141,40 @@ func refreshCarriesVisibleThumbnailsAndSelectionToNewSlots(horizontal: Bool, squ
 }
 
 @MainActor
+@Test func feedbackFiresOnceAndSmallReversalsDoNotDisarmThePull() {
+    let pull = PullToRefresh()
+    var feedback = 0
+    var updates = 0
+    func move(_ phase: PullToRefresh.Phase, x: CGFloat = 0, y: CGFloat = 0) {
+        pull.receive(phase, dx: x, dy: y, atTop: true, feedback: { feedback += 1 }) { updates += 1 }
+    }
+    move(.began)
+    var last = pull.offset
+    for _ in 0..<72 {
+        move(.changed, y: 1)
+        #expect(pull.offset > last)
+        last = pull.offset
+    }
+    #expect(feedback == 1 && pull.armed && updates == 0)
+    move(.changed, x: 3, y: -1)
+    #expect(pull.armed)
+    move(.changed, y: -11)
+    #expect(!pull.armed)
+    move(.changed, y: 100)
+    #expect(pull.armed && feedback == 1 && pull.offset <= 5)
+    move(.changed, y: -24)
+    move(.ended)
+    #expect(updates == 1)
+    move(.began, y: 75)
+    move(.changed, y: -20)
+    move(.ended)
+    #expect(updates == 1 && feedback == 2)
+    move(.wheel, y: 80)
+    pull.cancel()
+    #expect(feedback == 2)
+}
+
+@MainActor
 @Test func aPullRefreshesOnlyOnceOnRelease() {
     let pull = PullToRefresh()
     var updates = 0

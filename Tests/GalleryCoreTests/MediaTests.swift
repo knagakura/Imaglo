@@ -33,3 +33,39 @@ import Testing
     let updated = try await normal.snapshot(in: root, media: .videos)
     #expect(updated.files.map(\.lastPathComponent) == ["added.mp4", "F.m4v", "E.MP4", "D.mov"])
 }
+
+@Test func combinedMediaMergesBothRootsByDateWithoutSearchingUnrelatedFolders() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+    let downloads = root.appendingPathComponent("downloads", isDirectory: true)
+    let generated = root.appendingPathComponent("generated", isDirectory: true)
+    let library = Library(generatedRoot: generated, downloadsRoot: downloads)
+    try fm.createDirectory(at: downloads.appendingPathComponent("nested"), withIntermediateDirectories: true)
+    func add(_ path: String, _ time: Int) throws {
+        let url = root.appendingPathComponent(path)
+        try Data().write(to: url)
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(1700000000 + time))],
+                             ofItemAtPath: url.path)
+    }
+    try add("downloads/old.mov", 1)
+    try add("downloads/nested/extra.mp4", 2)
+    let single = try await library.snapshot(from: .combined, media: .videos)
+    #expect(single.files.map(\.lastPathComponent) == ["old.mov"])
+    await #expect(throws: CocoaError.self) {
+        try await library.snapshot(from: .folder(generated), media: .videos)
+    }
+    try fm.createDirectory(at: generated.appendingPathComponent("chat"), withIntermediateDirectories: true)
+    try add("generated/chat/movie.mp4", 3)
+    try add("generated/clip.gif", 4)
+    try add("downloads/other.GIF", 5)
+    try add("downloads/recent.m4v", 6)
+    let videos = try await library.snapshot(from: .combined, media: .videos)
+    #expect(videos.files.map(\.lastPathComponent) == ["recent.m4v", "movie.mp4", "old.mov"])
+    #expect(videos.rows.isEmpty)
+    let gifs = try await library.snapshot(from: .combined, media: .gifs)
+    #expect(gifs.files.map(\.lastPathComponent) == ["other.GIF", "clip.gif"])
+    let overlap = Library(generatedRoot: generated, downloadsRoot: generated.appendingPathComponent("chat"))
+    let unique = try await overlap.snapshot(from: .combined, media: .videos)
+    #expect(unique.files.map(\.lastPathComponent) == ["movie.mp4"])
+}
