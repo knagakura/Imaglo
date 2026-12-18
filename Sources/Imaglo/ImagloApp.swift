@@ -37,8 +37,25 @@ struct Gallery: View {
     @State private var rowPositions: [URL: ScrollOffset] = [:]
     @State private var topChat: URL?
     @State private var rows: [ChatRow]?
+    @State private var preview: PreviewTarget?
+
+    private func showPreview(_ url: URL) {
+        preview = PreviewTarget(url: url)
+    }
 
     var body: some View {
+        GeometryReader { geometry in
+            browser
+                .sheet(item: $preview) { target in
+                    ImagePreview(url: target.url)
+                        .frame(width: max(240, geometry.size.width - 32),
+                               height: max(160, geometry.size.height - 64))
+                }
+        }
+        .frame(minWidth: 280, minHeight: 220)
+    }
+
+    private var browser: some View {
         VStack(spacing: 8) {
             HStack {
                 Picker("場所", selection: Binding(
@@ -71,7 +88,8 @@ struct Gallery: View {
                         if files.isEmpty {
                             ContentUnavailableView("画像がありません", systemImage: "photo")
                         } else {
-                            OrderedGrid(scope: "folder:" + (folder?.path ?? ""), files: files, size: size, square: square, position: gridPosition)
+                            OrderedGrid(scope: "folder:" + (folder?.path ?? ""), files: files, size: size,
+                                        square: square, position: gridPosition, preview: showPreview)
                         }
                     }
                     .opacity(byChat ? 0 : 1).allowsHitTesting(!byChat).accessibilityHidden(byChat)
@@ -83,7 +101,7 @@ struct Gallery: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 280, maxWidth: .infinity, minHeight: 220, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(library.supportsChats(in: folder) ? "生成画像" : folder?.lastPathComponent ?? "Imaglo")
         .toolbar {
             Button("フォルダを開く", systemImage: "folder", action: choose)
@@ -145,7 +163,8 @@ struct Gallery: View {
                                 Text(row.id == folder ? "直下の画像" : row.id.lastPathComponent)
                                     .font(.headline).lineLimit(1)
                                 OrderedGrid(scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
-                                               horizontal: true, position: rowPositions[row.id] ?? ScrollOffset())
+                                            horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
+                                            preview: showPreview)
                                     .frame(height: CGFloat(size.rawValue) + 16)
                             }
                         }
@@ -184,6 +203,7 @@ private struct OrderedGrid: View {
     let square: Bool
     var horizontal = false
     let position: ScrollOffset
+    let preview: (URL) -> Void
     @State private var order: [URL]?
     @State private var failure: String?
     @State private var saving = false
@@ -192,7 +212,7 @@ private struct OrderedGrid: View {
         Group {
             if let order {
                 CollectionGrid(files: order, size: size, square: square,
-                               horizontal: horizontal, position: position) { next in
+                               horizontal: horizontal, position: position, preview: preview) { next in
                     self.order = next
                     guard !saving else { return }
                     saving = true

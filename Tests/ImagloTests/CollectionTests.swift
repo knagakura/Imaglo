@@ -123,13 +123,24 @@ func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) thr
     grid.beginReorder(number: 2, indices: [base])
     #expect(!grid.finishReorder(number: 2, at: CGPoint(x: -1, y: -1)))
     #expect(commits.count == 1)
+    var opened: [URL] = []
     model = CollectionGrid(files: reordered, size: .tiny, square: square,
-                           horizontal: horizontal, commit: { _ in })
+                           horizontal: horizontal, preview: { opened.append($0) }, commit: { _ in })
     source.update(model, in: scroll)
     grid.layoutSubtreeIfNeeded()
     #expect(grid.item(at: path(0)) === stationary)
     let destination = try #require(grid.item(at: path(3)) as? Tile)
     #expect(destination.thumbnail === image)
+    #expect(grid.preview(at: path(3)))
+    #expect(opened == [files[base + 1]])
+    grid.beginReorder(number: 3, indices: [base + 3])
+    #expect(!grid.preview(at: path(3)))
+    grid.endReorder()
+    let space = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero,
+        modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+        characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+    grid.keyDown(with: space)
+    #expect(opened == [files[base + 1], files[base + 1]])
     #expect(grid.selectionIndexPaths == [path(3), path(4)])
     #expect(scroll.contentView.bounds.origin == origin)
     for i in 0...4 {

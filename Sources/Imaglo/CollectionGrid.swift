@@ -90,9 +90,30 @@ final class GalleryCollectionView: NSCollectionView {
         }
     }
 
+    @discardableResult
+    func preview(at path: IndexPath) -> Bool {
+        guard drag == nil, let source = dataSource as? CollectionGrid.Source,
+              source.model.files.indices.contains(path.item),
+              let tile = item(at: path) as? Tile, let url = tile.url,
+              url == source.model.files[path.item] else { return false }
+        source.model.preview(url)
+        return true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2,
+           let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)),
+           preview(at: path) { return }
+        super.mouseDown(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             cancelOperation(self)
+        } else if event.charactersIgnoringModifiers == " ",
+                  event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+                  let path = selectionIndexPaths.min(), preview(at: path) {
+            return
         } else {
             super.keyDown(with: event)
         }
@@ -105,6 +126,7 @@ struct CollectionGrid: NSViewRepresentable {
     let square: Bool
     var horizontal = false
     var position = ScrollOffset()
+    var preview: (URL) -> Void = { _ in }
     let commit: ([URL]) -> Void
 
     private func makeLayout() -> NSCollectionViewLayout {
@@ -367,15 +389,7 @@ final class Tile: NSCollectionViewItem {
         photo.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         photo.actions = ["contents": NSNull(), "contentsGravity": NSNull()]
         surface.layer?.addSublayer(photo)
-        let click = NSClickGestureRecognizer(target: self, action: #selector(openImage))
-        click.numberOfClicksRequired = 2
-        click.delaysPrimaryMouseButtonEvents = false
-        surface.addGestureRecognizer(click)
         view = surface
-    }
-
-    @objc private func openImage() {
-        if let current { NSWorkspace.shared.open(current.url) }
     }
 
     func crop(_ square: Bool) {
