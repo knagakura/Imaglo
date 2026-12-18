@@ -80,6 +80,32 @@ private final class Items: NSObject, NSCollectionViewDataSource {
 }
 
 @MainActor
+@Test func shuffledGridEscapesOneLayerAtATime() throws {
+    _ = NSApplication.shared
+    let files = (0..<10).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
+    var exits = 0
+    var actions = ImageActions()
+    actions.exitShuffle = { exits += 1 }
+    let model = CollectionGrid(files: files, size: .tiny, square: true,
+                               actions: actions, canReorder: false, commit: { _ in Issue.record("Unexpected drop") })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 480, height: 360)
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    model.position.focus(files[3])
+    #expect(grid.selectedFiles == [files[3]])
+    grid.cancelOperation(nil)
+    #expect(exits == 0)
+    #expect(grid.selectedFiles.isEmpty)
+    grid.cancelOperation(nil)
+    #expect(exits == 1)
+}
+
+@MainActor
 @Test func chatRowResizesAfterThumbnailLoads() async throws {
     _ = NSApplication.shared
     let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")

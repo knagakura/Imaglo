@@ -30,11 +30,35 @@ struct Gallery: View {
     @State private var searchPresented = false
     @State private var searchText = ""
     @State private var matches: Set<URL>?
+    @State private var shuffle: ShuffleSession?
+    @State private var shufflePosition = ScrollOffset()
     @FocusState private var searching: Bool
     private var sourceFiles: [URL] { section == .folder ? files : section.members(catalog.marks) }
     private var query: GalleryQuery { GalleryQuery(searchText, files: sourceFiles) }
     private var actions: ImageActions {
         ImageActions(marks: catalog.marks, transfer: transfer, mark: catalog.toggle)
+    }
+    private var shuffleActions: ImageActions {
+        var result = actions
+        result.showInGallery = { endShuffle(showing: $0) }
+        result.exitShuffle = { endShuffle() }
+        return result
+    }
+
+    private var candidates: [URL] {
+        sourceFiles.filter { section.includes(catalog.marks.flags[$0] ?? []) }
+    }
+
+    private func draw() {
+        let current = gridPosition.grid?.dataSource as? CollectionGrid.Source
+        let previous = shuffle?.files ?? current?.model.files
+        shufflePosition = ScrollOffset()
+        shuffle = ShuffleSession(candidates, avoiding: previous)
+    }
+
+    private func endShuffle(showing url: URL? = nil) {
+        shuffle = nil
+        gridPosition.focus(url)
     }
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
@@ -67,7 +91,7 @@ struct Gallery: View {
             browser
                 .copyFeedback(transfer)
                 .sheet(item: $preview) { target in
-                    ImagePreview(url: target.url, actions: actions)
+                    ImagePreview(url: target.url, actions: shuffle == nil ? actions : shuffleActions)
                         .frame(width: max(240, geometry.size.width - 32),
                                height: max(160, geometry.size.height - 64))
                 }
@@ -136,7 +160,13 @@ struct Gallery: View {
     private var browser: some View {
         VStack(spacing: 8) {
             HStack {
-                if searchPresented {
+                if shuffle != nil {
+                    Button("元の並びに戻る", systemImage: "arrow.uturn.backward") { endShuffle() }
+                        .buttonStyle(.borderless)
+                    Spacer()
+                    Button("もう一度", systemImage: "shuffle", action: draw)
+                        .buttonStyle(.borderless).disabled(candidates.count < 2)
+                } else if searchPresented {
                     TextField("ファイル名を検索", text: $searchText)
                         .textFieldStyle(.roundedBorder).focused($searching)
                         .onAppear { searching = true }
@@ -164,7 +194,20 @@ struct Gallery: View {
                                     matches: matches, filtering: !searchText.isEmpty,
                                     scope: section == .folder ? "folder:" + (folder?.path ?? "") : "album:" + section.symbol,
                                     files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview)
-                            .opacity(byChat ? 0 : 1).allowsHitTesting(!byChat).accessibilityHidden(byChat)
+                            .opacity(byChat || shuffle != nil ? 0 : 1)
+                            .allowsHitTesting(!byChat && shuffle == nil)
+                            .accessibilityHidden(byChat || shuffle != nil)
+                        if let shuffle {
+                            CollectionGrid(files: shuffle.files, size: size, square: square,
+                                           position: shufflePosition, preview: showPreview, actions: shuffleActions,
+                                           canReorder: false, commit: { _ in })
+                                .id(shuffle.id)
+                                .task { shufflePosition.focus() }
+                                .onChange(of: candidates, initial: true) { _, available in
+                                    self.shuffle?.keepOnly(Set(available))
+                                    if self.shuffle?.files.isEmpty == true { endShuffle() }
+                                }
+                        }
                         if section == .folder && library.supportsChats(in: folder) {
                             chatList.opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
                         }
@@ -182,14 +225,17 @@ struct Gallery: View {
             Button("検索", systemImage: "magnifyingglass") {
                 searchPresented = true
                 searching = true
-            }.keyboardShortcut("f").disabled(section == .folder && folder == nil)
+            }.keyboardShortcut("f").disabled(shuffle != nil || (section == .folder && folder == nil))
             Menu("並び順", systemImage: "arrow.up.arrow.down") {
                 Picker("並び順", selection: $book.sort) {
                     ForEach(GallerySort.allCases, id: \.self) { mode in
                         Text(mode.rawValue).tag(mode)
                     }
                 }.pickerStyle(.inline)
-            }.help("並び順: " + book.sort.rawValue)
+                Divider()
+                Button("シャッフル", systemImage: "shuffle", action: draw)
+                    .disabled(byChat || searchPresented || section == .hidden || candidates.count < 2)
+            }.help("並び順: " + book.sort.rawValue).disabled(shuffle != nil || completed != revision || error != nil)
             Picker("サイズ", selection: $size) {
                 ForEach(TileSize.allCases, id: \.self) { value in
                     Text("\(value.rawValue) pt").tag(value)
@@ -274,6 +320,8 @@ struct Gallery: View {
     }
 
     private func openFolder(_ url: URL) {
+        shuffle = nil
+        closeSearch()
         let target = library.supportsChats(in: url) ? library.generatedRoot : url
         if section != .folder || folder != target {
             byChat = false

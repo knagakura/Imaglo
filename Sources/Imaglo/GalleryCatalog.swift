@@ -71,6 +71,8 @@ struct ImageCommand {
 struct ImageActions {
     var marks = MarkSnapshot.empty
     var transfer: ImageTransfer?
+    var showInGallery: ((URL) -> Void)?
+    var exitShuffle: (() -> Void)?
     var mark: (ImageFlags, [URL]) -> Void = { _, _ in }
 
     func commands(for urls: [URL]) -> [ImageCommand] {
@@ -85,6 +87,10 @@ struct ImageActions {
             toggle(.uploaded, "アップロード済みにする", "アップロード済みを解除", "checkmark.circle", "circle"),
             toggle(.hidden, "非表示にする", "再表示する", "eye.slash", "eye")
         ]
+        if let showInGallery, let url = urls.first, urls.count == 1 {
+            commands.insert(ImageCommand(title: "元の一覧で表示", symbol: "rectangle.grid.2x2",
+                                         dismissPreview: true) { showInGallery(url) }, at: 0)
+        }
         if let transfer {
             commands.append(ImageCommand(title: urls.count == 1 ? "画像をコピー" : "ファイルをコピー",
                                          symbol: "doc.on.doc") { transfer.copy(urls) })

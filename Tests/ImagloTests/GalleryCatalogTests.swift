@@ -20,7 +20,7 @@ import Testing
     #expect(GallerySection.favorites.includes(shown.flags[files[1]] ?? []))
     #expect(GallerySection.uploaded.includes(shown.flags[files[1]] ?? []))
     var target: [URL] = []
-    let actions = ImageActions(marks: shown) { _, urls in target = urls }
+    let actions = ImageActions(marks: shown, mark: { _, urls in target = urls })
     let command = try #require(actions.commands(for: files).first)
     command.perform()
     #expect(target == files)

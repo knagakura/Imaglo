@@ -89,6 +89,8 @@ final class GalleryCollectionView: NSCollectionView {
             endReorder()
         } else if !selectionIndexPaths.isEmpty {
             deselectAll(sender)
+        } else {
+            (dataSource as? CollectionGrid.Source)?.model.actions.exitShuffle?()
         }
     }
 
@@ -190,6 +192,7 @@ struct CollectionGrid: NSViewRepresentable {
         scroll.hasHorizontalScroller = horizontal
         scroll.restore = position.point
         let grid = GalleryCollectionView(frame: scroll.contentView.bounds)
+        position.grid = grid
         grid.autoresizingMask = horizontal ? [.height] : [.width]
         grid.collectionViewLayout = makeLayout()
         grid.register(Tile.self, forItemWithIdentifier: Tile.key)
@@ -358,8 +361,19 @@ struct CollectionGrid: NSViewRepresentable {
     }
 }
 
-final class ScrollOffset {
+@MainActor final class ScrollOffset {
     var point = NSPoint.zero
+    weak var grid: GalleryCollectionView?
+
+    func focus(_ url: URL? = nil) {
+        guard let grid else { return }
+        grid.window?.makeFirstResponder(grid)
+        guard let url, let source = grid.dataSource as? CollectionGrid.Source,
+              let index = source.model.files.firstIndex(of: url) else { return }
+        let path = IndexPath(item: index, section: 0)
+        grid.selectionIndexPaths = [path]
+        grid.scrollToItems(at: [path], scrollPosition: .centeredVertically)
+    }
 }
 
 private final class RestoringScrollView: NSScrollView {
