@@ -111,6 +111,8 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 | Select multiple images | Hold <kbd>⌘</kbd> and click each image |
 | Preview the uncropped image | Double-click it or select it and press <kbd>Space</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
+| Scroll in By Chat | Swipe across an unselected image to scroll the row, or vertically to browse chats |
+| Drag an image in By Chat | Select it first or hold briefly before dragging |
 | Insert before or after an image | Drag onto its left or right half |
 | Send the original file to another app | Drag the thumbnail out of the gallery |
 

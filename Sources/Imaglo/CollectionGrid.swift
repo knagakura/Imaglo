@@ -157,6 +157,11 @@ struct CollectionGrid: NSViewRepresentable {
         grid.wantsLayer = true
         grid.isSelectable = true
         grid.allowsMultipleSelection = true
+        if horizontal {
+            let pan = ChatRowPan(target: nil, action: nil)
+            pan.delaysPrimaryMouseButtonEvents = true
+            grid.addGestureRecognizer(pan)
+        }
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask(.move, forLocal: true)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
@@ -253,7 +258,9 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, canDragItemsAt paths: Set<IndexPath>,
                             with event: NSEvent) -> Bool {
-            !paths.isEmpty && paths.allSatisfy { model.files.indices.contains($0.item) }
+            if model.horizontal, let scroll = grid.enclosingScrollView as? RestoringScrollView,
+               event.timestamp < scroll.dragAllowedAfter { return false }
+            return !paths.isEmpty && paths.allSatisfy { model.files.indices.contains($0.item) }
         }
 
         func collectionView(_ grid: NSCollectionView, pasteboardWriterForItemAt path: IndexPath) -> NSPasteboardWriting? {
@@ -311,13 +318,19 @@ final class ScrollOffset {
 
 private final class RestoringScrollView: NSScrollView {
     var restore: NSPoint?
+    private(set) var dragAllowedAfter: TimeInterval = 0
 
     override func scrollWheel(with event: NSEvent) {
-        if hasHorizontalScroller && abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
-            nextResponder?.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
+        if hasHorizontalScroller {
+            if event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
+                dragAllowedAfter = event.timestamp + 0.15
+            }
+            if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
+                nextResponder?.scrollWheel(with: event)
+                return
+            }
         }
+        super.scrollWheel(with: event)
     }
 
     override func layout() {

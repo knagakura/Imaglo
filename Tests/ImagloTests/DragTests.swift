@@ -3,6 +3,103 @@ import GalleryCore
 import Testing
 @testable import Imaglo
 
+// Outside a window AppKit resets recognizer state immediately after each callback.
+private final class OffscreenPan: ChatRowPan {
+    private var phase: NSGestureRecognizer.State = .possible
+    override var state: NSGestureRecognizer.State {
+        get { phase }
+        set { phase = newValue }
+    }
+}
+
+enum RowInput: CaseIterable {
+    case horizontal, vertical, shortRow, selected, held, modified, doubleClick, click, wheel
+}
+
+@MainActor
+@Test(arguments: RowInput.allCases)
+func chatRowsDistinguishPanningFromFileDrags(input: RowInput) throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let count = input == .shortRow ? 2 : 12
+    let files = (0..<count).map { root.appendingPathComponent("\($0).png") }
+    let model = CollectionGrid(files: files, size: .tiny, square: false, horizontal: true,
+                               commit: { _ in Issue.record("Scrolling must not change the order") })
+    let source = model.makeCoordinator()
+    let row = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(row, coordinator: source) }
+    let list = NSScrollView(frame: CGRect(x: 0, y: 0, width: 480, height: 360))
+    let document = NSView(frame: CGRect(x: 0, y: 0, width: 480, height: 960))
+    list.documentView = document
+    row.frame = CGRect(x: 0, y: 400, width: 480, height: 104)
+    document.addSubview(row)
+    list.layoutSubtreeIfNeeded()
+    list.contentView.scroll(to: CGPoint(x: 0, y: 300))
+    row.layoutSubtreeIfNeeded()
+    let grid = try #require(row.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    row.layoutSubtreeIfNeeded()
+    let installed = try #require(grid.gestureRecognizers.compactMap { $0 as? ChatRowPan }.first)
+    #expect(installed.delaysPrimaryMouseButtonEvents)
+    let pan = OffscreenPan(target: nil, action: nil)
+    grid.addGestureRecognizer(pan)
+    let path = IndexPath(item: 1, section: 0)
+    let frame = try #require(grid.item(at: path)).view.frame
+    let start = grid.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+    let initialY = list.contentView.bounds.minY
+    func mouse(_ type: NSEvent.EventType, _ time: Double, _ dx: CGFloat = 0, _ dy: CGFloat = 0) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: start.x + dx, y: start.y + dy),
+            modifierFlags: input == .modified ? [.command] : [], timestamp: time, windowNumber: 0,
+            context: nil, eventNumber: 0, clickCount: input == .doubleClick ? 2 : 1, pressure: 1))
+    }
+    if input == .wheel {
+        let cgEvent = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                           wheel1: 0, wheel2: -12, wheel3: 0))
+        let wheel = try #require(NSEvent(cgEvent: cgEvent))
+        row.scrollWheel(with: wheel)
+        let during = try mouse(.leftMouseDown, wheel.timestamp + 0.05)
+        let after = try mouse(.leftMouseDown, wheel.timestamp + 0.3)
+        #expect(!source.collectionView(grid, canDragItemsAt: [path], with: during))
+        #expect(source.collectionView(grid, canDragItemsAt: [path], with: after))
+        return
+    }
+    if input == .selected { grid.selectionIndexPaths = [path] }
+    let selection = grid.selectionIndexPaths
+    pan.mouseDown(with: try mouse(.leftMouseDown, 1))
+    switch input {
+    case .shortRow:
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.03, -16))
+        #expect(pan.state == .began)
+        #expect(row.contentView.bounds.minX == 0)
+        pan.mouseUp(with: try mouse(.leftMouseUp, 1.1, -16))
+        #expect(pan.state == .ended)
+    case .horizontal:
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.04, -32, 1))
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.4, -48, 40))
+        #expect(row.contentView.bounds.minX == 48)
+        #expect(list.contentView.bounds.minY == initialY)
+        pan.mouseUp(with: try mouse(.leftMouseUp, 1.5, -48, 40))
+    case .vertical:
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.05, -2, 24))
+        #expect(row.contentView.bounds.minX == 0)
+        #expect(list.contentView.bounds.minY == initialY - 24)
+        pan.mouseUp(with: try mouse(.leftMouseUp, 1.1, -2, 24))
+    case .held:
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.03, 1, 2))
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.25, -30))
+        #expect(pan.state == .failed)
+        #expect(row.contentView.bounds.minX == 0)
+    case .click:
+        pan.mouseUp(with: try mouse(.leftMouseUp, 1.1))
+        #expect(pan.state == .failed)
+    case .selected, .modified, .doubleClick:
+        #expect(pan.state == .failed)
+    case .wheel: break
+    }
+    #expect(grid.selectionIndexPaths == selection)
+}
+
 // Deliver AppKit destination callbacks without a window, input events or the user's pasteboard.
 @MainActor
 private final class TestDrag: NSObject, NSDraggingInfo {
