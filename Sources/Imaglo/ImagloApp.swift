@@ -25,6 +25,7 @@ private enum Location: Hashable {
 
 struct Gallery: View {
     private let catalog: GalleryCatalog
+    private let recent: RecentFolders
     @State private var transfer = ImageTransfer()
     @State private var section: GallerySection = .folder
     @State private var mediaSources: [GallerySection: MediaSource] = [:]
@@ -71,8 +72,10 @@ struct Gallery: View {
     @State private var folder: URL?
 
     init(folder: URL? = Gallery.initialFolder(from: .standard), library: Library = Library(),
-         catalog: GalleryCatalog = .shared, book: OrderBook = OrderBook()) {
+         catalog: GalleryCatalog = .shared, book: OrderBook = OrderBook(),
+         recent: RecentFolders = .shared) {
         self.catalog = catalog
+        self.recent = recent
         _book = State(initialValue: book)
         _library = State(initialValue: library)
         _folder = State(initialValue: folder)
@@ -275,6 +278,15 @@ struct Gallery: View {
         }
     }
 
+    private var showsStart: Bool {
+        section == .folder && (folder == nil || (load.initial && load.failure != nil))
+    }
+
+    private var folderStart: FolderStart {
+        FolderStart(recent: recent, generatedRoot: library.generatedRoot, failure: load.failure,
+                    retry: refresh, choose: choose, open: openFolder)
+    }
+
     private func browser(width: CGFloat) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -299,12 +311,12 @@ struct Gallery: View {
             }
             .padding(.horizontal, 12).padding(.top, 8)
             Group {
-                if load.initial && load.loading {
+                if showsStart {
+                    folderStart
+                } else if load.initial && load.loading {
                     ProgressView()
                 } else if load.initial, let error = load.failure {
                     ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
-                } else if section == .folder && folder == nil {
-                    Button("フォルダを開く…", action: choose)
                 } else {
                     ZStack {
                         if grouping != .day || !showsRows {
@@ -346,6 +358,7 @@ struct Gallery: View {
             if section.hasSourcePicker { sourceMenu.disabled(shuffle != nil) }
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
+            if !showsStart && !recent.folders.isEmpty { folderStart.menu }
             Button("検索", systemImage: "magnifyingglass") {
                 searchPresented = true
                 searching = true
@@ -384,6 +397,7 @@ struct Gallery: View {
                 }
                 let result = try await library.snapshot(from: source, media: media)
                 guard request == load.request, !Task.isCancelled else { return }
+                if load.initial, section == .folder, let folder { recent.record(folder) }
                 files = result.files
                 rows = result.rows
                 rowPositions = Dictionary(uniqueKeysWithValues: result.rows.map {

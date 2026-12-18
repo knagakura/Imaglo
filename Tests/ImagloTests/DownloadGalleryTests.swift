@@ -28,7 +28,8 @@ import Testing
     }
     let gallery = Gallery(folder: downloads, library: Library(downloadsRoot: downloads),
                           catalog: GalleryCatalog(store: MarkStore(directory: root)),
-                          book: OrderBook(store: OrderStore(directory: root)))
+                          book: OrderBook(store: OrderStore(directory: root)),
+                          recent: RecentFolders(defaults: defaults))
     let frame = NSRect(x: 0, y: 0, width: 960, height: 720)
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     defer { window.contentView = nil }
@@ -52,6 +53,7 @@ import Testing
         return grids(host)
     }
     let rows = try await waitForGrids(2)
+    #expect(RecentFolders(defaults: defaults).folders == [downloads])
     #expect(!window.isVisible)
     #expect(rows.count == 2)
     #expect(rows.allSatisfy { $0.horizontal && $0.size == .medium && !$0.square })

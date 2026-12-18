@@ -57,7 +57,9 @@ Already downloaded the ZIP? Extract it and open Terminal in the folder containin
 swift run Imaglo
 ```
 
-The first run builds the app before opening a window. By default, Imaglo starts with a folder picker button (`フォルダを開く…`), not a preloaded gallery. Press <kbd>⌘O</kbd> and choose a folder with images directly inside it.
+The first run builds the app before opening a window. Click **フォルダを開く…** or press <kbd>⌘O</kbd> and choose a folder with images directly inside it.
+
+On your next visit, click a folder under **最近開いたフォルダ** to reopen it. The start screen lists the last ten folders you opened, newest first, without loading their images. While browsing, use the clock menu in the toolbar. Click **×** to forget one folder or **履歴を消去** to clear the list. Neither action changes your files, saved order, or marks.
 
 To choose a startup folder, open **Imaglo → Settings** (<kbd>⌘,</kbd>) and click **フォルダを選択…**. Choose **指定を解除** to start without a folder.
 
@@ -169,7 +171,7 @@ flowchart TD
 | Original images and videos | In their existing folders. Reordering never writes to them. |
 | Manual order | One `.plist` per reordered folder view, day, chat row, or album. Each contains an ordered list of full file paths. |
 | Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
-| Startup folder, Downloads view, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
+| Startup folder, recent folder paths, Downloads view, thumbnail size, square mode | Local macOS preferences. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
 | Undo history, searches and shuffles | In memory, scoped to the current window. |
 
