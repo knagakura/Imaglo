@@ -160,15 +160,16 @@ struct Gallery: View {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(rows) { row in
                             VStack(alignment: .leading) {
-                                Text(row.id == folder ? "直下の画像" : row.id.lastPathComponent)
-                                    .font(.headline).lineLimit(1)
+                                ChatRowTitle(title: row.id == folder ? "直下の画像" : row.id.lastPathComponent)
                                 OrderedGrid(scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
                                             preview: showPreview)
                                     .frame(height: CGFloat(size.rawValue) + 16)
                             }
+                            .padding(.horizontal, 12)
+                            .containerRelativeFrame(.horizontal, alignment: .leading)
                         }
-                    }.scrollTargetLayout()
+                    }.scrollTargetLayout().padding(.top, 4)
                 }.scrollPosition(id: $topChat, anchor: .top)
             }
         } else if byChat {
@@ -193,6 +194,18 @@ struct Gallery: View {
         }
         folder = target
         revision = UUID()
+    }
+}
+
+struct ChatRowTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(verbatim: title)
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(title)
     }
 }
 
