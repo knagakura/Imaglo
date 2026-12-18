@@ -25,6 +25,7 @@ public actor MarkStore {
 
     private let file: URL
     private var records: [URL: Record]?
+    private var unavailable: Set<URL> = []
     private var revision = 0
 
     public init(directory: URL) {
@@ -43,6 +44,7 @@ public actor MarkStore {
             }
         }
         var resolved: [URL: Record] = [:]
+        var missing: Set<URL> = []
         for var record in entries {
             try Task.checkCancellation()
             // Resolve locally without prompting or mounting an unavailable volume.
@@ -59,8 +61,12 @@ public actor MarkStore {
             }
             record.flags.formUnion(resolved[record.url]?.flags ?? [])
             resolved[record.url] = record
+            if !FileManager.default.isReadableFile(atPath: record.url.path) {
+                missing.insert(record.url)
+            }
         }
         records = resolved
+        unavailable = missing
         return snapshot(resolved)
     }
 
@@ -78,12 +84,13 @@ public actor MarkStore {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file, options: .atomic)
         records = next
+        unavailable.subtract(files)
         return snapshot(next)
     }
 
     private func snapshot(_ items: [URL: Record]) -> MarkSnapshot {
         revision += 1
-        let ordered = items.values.sorted {
+        let ordered = items.values.filter { !unavailable.contains($0.url) }.sorted {
             $0.created == $1.created ? $0.url.path < $1.url.path : $0.created > $1.created
         }
         return MarkSnapshot(revision: revision, flags: items.mapValues(\.flags), newest: ordered.map(\.url))

@@ -38,3 +38,19 @@ import Testing
     }
     #expect(try Data(contentsOf: file) == corrupt)
 }
+
+@Test func unavailableFilesKeepTheirMarksWithoutLeavingBrokenTiles() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let url = root.appendingPathComponent("sample.png")
+    let store = MarkStore(directory: root)
+    _ = try await store.toggle(.favorite, for: [url])
+    let missing = try await store.load()
+    #expect(missing.newest.isEmpty)
+    #expect(missing.flags[url] == .favorite)
+    try Data([1, 2, 3]).write(to: url)
+    let available = try await store.load()
+    #expect(available.newest == [url])
+    #expect(available.flags[url] == .favorite)
+}

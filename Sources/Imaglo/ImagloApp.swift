@@ -271,6 +271,10 @@ struct Gallery: View {
         .task(id: revision) { [revision, folder, section] in
             rows = nil
             error = nil
+            if section == .folder && folder == nil {
+                completed = revision
+                return
+            }
             do {
                 try await catalog.refresh()
                 guard revision == self.revision, !Task.isCancelled else { return }
