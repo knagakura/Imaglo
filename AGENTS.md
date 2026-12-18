@@ -1,12 +1,24 @@
-# Imaglo 開発ルール
+# Imaglo development guidelines
 
-- README.md、Docs/Product.md、Docs/Design.md、Docs/Acceptance.md を先に読む。日本語でやり取りする。
-- 現在は実装を前提にしない設計レビュー中。実装依頼があるまでは設計文書のみを編集する。旧試作は削除しない。Docs/Backlog.md は未採用の案。
-- 文書の旧版を別ファイルで複製せず、Gitで履歴を管理する。コミットメッセージは英語で書く。
-- 目標・未決・合意を区別する。採用技術や既存コードの再利用を既定路線にしない。以下の実装・テスト指針はコード変更時だけ適用する。
-- 個人名、メール、端末固有のパス、実データ、認証情報、非公開プロジェクト名を記録しない。テストには一時データを使う。
-- UIとファイル処理を分ける。列挙やデコードでMainActorを塞がない。
-- 変更前に期待動作、キャンセル、イベント順序のテストを決める。
-- swift test を実行し、実機で確認していない挙動は明記する。
-- コミット前に差分、作成者・コミッター両方の名義、画像メタデータを確認する。公開は明示的に依頼された時だけ、確認済みのブランチに限定する。
-- 画像・パスを外部送信しない。独自のディスクキャッシュは追加しない。
+## Before you start
+
+- Read [README.md](README.md), [Docs/Product.md](Docs/Product.md), [Docs/Design.md](Docs/Design.md), and [Docs/Acceptance.md](Docs/Acceptance.md) first. Communicate with the user in Japanese.
+- During design review, edit only the design documents unless the user explicitly requests implementation. Do not delete the original prototype. Treat [Docs/Backlog.md](Docs/Backlog.md) as a list of proposals, not approved requirements.
+- Distinguish goals, open questions, and agreed decisions. Do not assume a particular technology or that existing code will be reused.
+
+## Privacy and version control
+
+- Use Git to track document history instead of keeping separate copies of earlier versions. Write commit messages in English.
+- Do not record personal names, email addresses, machine-specific paths, real user data, credentials, or private project names. Use temporary data for tests.
+- Never send images or file paths to external services.
+- Before committing, review the diff, verify both the author and committer identities, and inspect any image metadata.
+- Publish only when explicitly requested and only from a verified branch.
+
+## Code changes
+
+These implementation and testing rules apply only when changing code.
+
+- Before making changes, decide how to test expected behavior, cancellation, and event ordering.
+- Keep UI code separate from file operations. Do not block the `MainActor` with directory enumeration or image decoding.
+- Do not add a custom disk cache.
+- Run `swift test` and clearly state which behaviors you have not verified on a real Mac.
