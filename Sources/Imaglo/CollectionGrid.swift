@@ -168,6 +168,7 @@ struct CollectionGrid: NSViewRepresentable {
     var preview: (URL) -> Void = { _ in }
     var actions = ImageActions()
     var canReorder = true
+    var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
     let commit: ([URL]) -> Void
 
     private var rowSpacing: CGFloat { square ? 10 : 8 }

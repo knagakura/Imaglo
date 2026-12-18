@@ -76,6 +76,8 @@ struct Gallery: View {
     @State private var completed: UUID?
     @State private var revision = UUID()
     @State private var byChat = false
+    @State private var pull = PullToRefresh()
+    @State private var chatAtTop = true
     @State private var gridPosition = ScrollOffset()
     @State private var rowPositions: [URL: ScrollOffset] = [:]
     @State private var topChat: URL?
@@ -83,7 +85,26 @@ struct Gallery: View {
     @State private var preview: PreviewTarget?
 
     private func showPreview(_ url: URL) {
+        pull.cancel()
         preview = PreviewTarget(url: url)
+    }
+
+    private var atTop: Bool {
+        if byChat { return chatAtTop }
+        let position = shuffle == nil ? gridPosition : shufflePosition
+        guard let scroll = position.grid?.enclosingScrollView else { return true }
+        return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
+    }
+
+    private func refreshFromTop() {
+        guard completed == revision, preview == nil, atTop else { return }
+        if byChat { topChat = nil }
+        revision = UUID()
+    }
+
+    private func chatPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
+        guard byChat else { return }
+        pull.receive(phase, dy: delta, atTop: chatAtTop, refresh: refreshFromTop)
     }
 
     var body: some View {
@@ -102,7 +123,8 @@ struct Gallery: View {
         .alert("画像の印を保存できませんでした", isPresented: Binding(
             get: { catalog.error != nil }, set: { if !$0 { catalog.error = nil } }
         )) { Button("OK") { catalog.error = nil } } message: { Text(catalog.error ?? "") }
-        .onChange(of: byChat) { resetOrdering() }
+        .onChange(of: byChat) { pull.cancel(); resetOrdering() }
+        .onChange(of: shuffle?.id) { pull.cancel() }
         .alert("並び順を保存できませんでした", isPresented: Binding(
             get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
         )) {
@@ -235,6 +257,9 @@ struct Gallery: View {
                             chatList.opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PullRegion(pull: pull, atTop: { atTop }, refresh: refreshFromTop))
+                    .overlay(alignment: .top) { PullIndicator(pull: pull) }
                     .id(revision)
                 }
             }
@@ -304,6 +329,7 @@ struct Gallery: View {
             }
             if rows.isEmpty {
                 ContentUnavailableView(matches == nil ? "画像がありません" : "該当する画像がありません", systemImage: "photo")
+                    .onAppear { chatAtTop = true }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
@@ -314,13 +340,16 @@ struct Gallery: View {
                                             matches: matches, filtering: !searchText.isEmpty,
                                             scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
                                             horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
-                                            preview: showPreview)
+                                            preview: showPreview, chatPull: chatPull)
                                     .frame(height: CGFloat(size.rawValue) + 16)
                             }
                             .padding(.horizontal, 12)
                             .containerRelativeFrame(.horizontal, alignment: .leading)
                         }
                     }.scrollTargetLayout().padding(.top, 4)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
+                    } action: { chatAtTop = $0 }
                 }.scrollPosition(id: $topChat, anchor: .top)
             }
         } else if byChat {
@@ -373,6 +402,7 @@ private struct OrderedGrid: View {
     var horizontal = false
     let position: ScrollOffset
     let preview: (URL) -> Void
+    var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
     @State private var named: [URL] = []
@@ -402,7 +432,8 @@ private struct OrderedGrid: View {
                 } else {
                     CollectionGrid(files: visible, size: size, square: square,
                                    horizontal: horizontal, position: position, preview: preview,
-                                   actions: actions, canReorder: !filtering && matches == nil) { next in
+                                   actions: actions, canReorder: !filtering && matches == nil,
+                                   chatPull: chatPull) { next in
                         book.move(next, in: order, undo: undoManager)
                     }
                 }

@@ -6,6 +6,13 @@ class ChatRowPan: NSGestureRecognizer {
     private var pressTime: TimeInterval = 0
     private var lastPoint = CGPoint.zero
     private var horizontal = false
+    private var pull: ((PullToRefresh.Phase, CGFloat) -> Void)?
+
+    override func reset() {
+        pull?(.cancelled, 0)
+        pull = nil
+        super.reset()
+    }
 
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
@@ -42,6 +49,13 @@ class ChatRowPan: NSGestureRecognizer {
         state = state == .possible ? .began : .changed
         lastPoint = point
         guard state == .began || state == .changed else { return }
+        if !horizontal {
+            if state == .began {
+                pull = ((view as? NSCollectionView)?.dataSource as? CollectionGrid.Source)?.model.chatPull
+            }
+            // Window coordinates increase upward, unlike a pull toward the bottom.
+            pull?(state == .began ? .began : .changed, -dy)
+        }
         let row = view?.enclosingScrollView
         let target = horizontal ? row : row?.superview?.enclosingScrollView
         guard let target, let document = target.documentView else { return }
@@ -65,6 +79,11 @@ class ChatRowPan: NSGestureRecognizer {
     override func mouseUp(with event: NSEvent) {
         super.mouseUp(with: event)
         if state == .possible { state = .failed }
-        else if state == .began || state == .changed { state = .ended }
+        else if state == .began || state == .changed {
+            let finish = pull
+            pull = nil
+            state = .ended
+            finish?(.ended, 0)
+        }
     }
 }

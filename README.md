@@ -115,7 +115,7 @@ Use the **sort menu** to switch between manual order, newest first, and natural 
 | Action | Mouse or keyboard |
 | :--- | :--- |
 | Open a folder | <kbd>⌘O</kbd> |
-| Refresh the current folder | <kbd>⌘R</kbd> |
+| Refresh the current gallery | Pull down from the top and release, or press <kbd>⌘R</kbd> |
 | Find images by filename | <kbd>⌘F</kbd> |
 | Select multiple images | Hold <kbd>⌘</kbd> and click each image |
 | Toggle favorites for the selection | <kbd>F</kbd> |

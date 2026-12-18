@@ -13,7 +13,7 @@ private final class OffscreenPan: ChatRowPan {
 }
 
 enum RowInput: CaseIterable {
-    case horizontal, vertical, shortRow, selected, held, modified, doubleClick, click, wheel
+    case horizontal, vertical, pull, shortRow, selected, held, modified, doubleClick, click, wheel
 }
 
 @MainActor
@@ -23,8 +23,12 @@ func chatRowsDistinguishPanningFromFileDrags(input: RowInput) throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let count = input == .shortRow ? 2 : 12
     let files = (0..<count).map { root.appendingPathComponent("\($0).png") }
+    var updates = 0
+    let pull = PullToRefresh()
     let model = CollectionGrid(files: files, size: .tiny, square: false, horizontal: true,
-                               commit: { _ in Issue.record("Scrolling must not change the order") })
+                               chatPull: { phase, dy in
+                                   pull.receive(phase, dy: dy, atTop: true) { updates += 1 }
+                               }, commit: { _ in Issue.record("Scrolling must not change the order") })
     let source = model.makeCoordinator()
     let row = model.makeScrollView(source: source)
     defer { CollectionGrid.dismantleNSView(row, coordinator: source) }
@@ -68,6 +72,12 @@ func chatRowsDistinguishPanningFromFileDrags(input: RowInput) throws {
     let selection = grid.selectionIndexPaths
     pan.mouseDown(with: try mouse(.leftMouseDown, 1))
     switch input {
+    case .pull:
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.03, 2, -40))
+        pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.15, 4, -80))
+        #expect(updates == 0)
+        #expect(pull.progress == 1)
+        pan.mouseUp(with: try mouse(.leftMouseUp, 1.20, 4, -80))
     case .shortRow:
         pan.mouseDragged(with: try mouse(.leftMouseDragged, 1.03, -16))
         #expect(pan.state == .began)
@@ -98,6 +108,7 @@ func chatRowsDistinguishPanningFromFileDrags(input: RowInput) throws {
     case .wheel: break
     }
     #expect(grid.selectionIndexPaths == selection)
+    #expect(updates == (input == .pull ? 1 : 0))
 }
 
 // Deliver AppKit destination callbacks without a window, input events or the user's pasteboard.
