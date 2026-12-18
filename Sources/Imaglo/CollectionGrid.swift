@@ -129,10 +129,13 @@ struct CollectionGrid: NSViewRepresentable {
     var preview: (URL) -> Void = { _ in }
     let commit: ([URL]) -> Void
 
+    private var rowSpacing: CGFloat { square ? 10 : 8 }
+
     private func makeLayout() -> NSCollectionViewLayout {
         if !horizontal && !square { return MasonryLayout() }
         let layout = GridLayout()
         layout.scrollDirection = horizontal ? .horizontal : .vertical
+        if horizontal { layout.minimumInteritemSpacing = rowSpacing }
         return layout
     }
 
@@ -178,14 +181,16 @@ struct CollectionGrid: NSViewRepresentable {
     }
 
     private func updateLayout(from previous: CollectionGrid, in grid: NSCollectionView) {
-        if previous.square != square && !horizontal {
-            grid.collectionViewLayout = makeLayout()
-        }
-        if previous.size != size {
-            grid.collectionViewLayout?.invalidateLayout()
-        }
         if previous.square != square {
+            if horizontal {
+                (grid.collectionViewLayout as? GridLayout)?.minimumInteritemSpacing = rowSpacing
+                grid.collectionViewLayout?.invalidateLayout()
+            } else {
+                grid.collectionViewLayout = makeLayout()
+            }
             for case let tile as Tile in grid.visibleItems() { tile.crop(square) }
+        } else if previous.size != size {
+            grid.collectionViewLayout?.invalidateLayout()
         }
     }
 
@@ -217,7 +222,7 @@ struct CollectionGrid: NSViewRepresentable {
                         let url = next.files[path.item]
                         if tile.url != url { bind(tile, url: url, in: grid, thumbnail: decoded[url]) }
                     }
-                    if grid.collectionViewLayout is MasonryLayout {
+                    if !next.square {
                         grid.collectionViewLayout?.invalidateLayout()
                     }
                 } else {
@@ -236,13 +241,13 @@ struct CollectionGrid: NSViewRepresentable {
         private func measure(_ url: URL, ratio: CGFloat, grid: NSCollectionView) {
             guard ratios[url] != ratio else { return }
             ratios[url] = ratio
-            guard grid.collectionViewLayout is MasonryLayout, pendingLayout == nil else { return }
+            guard !model.square, pendingLayout == nil else { return }
             pendingLayout = Task { [weak self, weak grid] in
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self else { return }
                 pendingLayout = nil
-                guard let grid, let layout = grid.collectionViewLayout as? MasonryLayout else { return }
-                layout.invalidateLayout()
+                guard !model.square else { return }
+                grid?.collectionViewLayout?.invalidateLayout()
             }
         }
 
@@ -273,6 +278,11 @@ struct CollectionGrid: NSViewRepresentable {
         func collectionView(_ grid: NSCollectionView, layout: NSCollectionViewLayout,
                             sizeForItemAt indexPath: IndexPath) -> NSSize {
             let side = model.size.side(available: model.horizontal ? grid.bounds.height : grid.bounds.width)
+            if model.horizontal && !model.square {
+                // Ratios are height / width. A chat row fixes the height, not the width.
+                let ratio = ratios[model.files[indexPath.item]] ?? 1
+                return NSSize(width: max(1, (side / ratio).rounded()), height: side)
+            }
             return NSSize(width: side, height: side)
         }
 

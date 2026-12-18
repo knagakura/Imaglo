@@ -89,7 +89,7 @@ To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in
 
 Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
 
-**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. Each row keeps its own order, independent of the combined gallery.
+**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. With square cropping off, images share a height and keep their natural proportions. Each row keeps its own order, independent of the combined gallery.
 
 <details>
 <summary>Which files appear?</summary>

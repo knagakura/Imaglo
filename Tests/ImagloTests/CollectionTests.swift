@@ -1,5 +1,6 @@
 import AppKit
 import GalleryCore
+import ImageIO
 import Testing
 @testable import Imaglo
 
@@ -76,6 +77,85 @@ private final class Items: NSObject, NSCollectionViewDataSource {
     #expect((layer.contents as AnyObject?) === next)
     tile.clear()
     #expect(layer.contents == nil)
+}
+
+@MainActor
+@Test func chatRowResizesAfterThumbnailLoads() async throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let bitmap = try #require(CGContext(data: nil, width: 300, height: 600, bitsPerComponent: 8,
+        bytesPerRow: 1200, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    bitmap.setFillColor(NSColor.red.cgColor)
+    bitmap.fill(CGRect(x: 0, y: 0, width: 300, height: 600))
+    let image = try #require(bitmap.makeImage())
+    let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    try #require(CGImageDestinationFinalize(destination))
+
+    let model = CollectionGrid(files: [url], size: .medium, square: false, horizontal: true, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 600, height: 184)
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    scroll.layoutSubtreeIfNeeded()
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let path = IndexPath(item: 0, section: 0)
+    let tile = try #require(grid.item(at: path) as? Tile)
+    #expect(tile.view.frame.width == 168)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while tile.view.frame.width == 168 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(20))
+        grid.layoutSubtreeIfNeeded()
+    }
+    #expect(source.ratios[url] == 2)
+    #expect(grid.item(at: path) === tile)
+    #expect(tile.view.frame.size == CGSize(width: 84, height: 168))
+}
+
+@MainActor
+@Test(arguments: TileSize.allCases)
+func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let files = ["portrait", "wide", "square"].map { root.appendingPathComponent($0 + ".png") }
+    func row(_ urls: [URL], square: Bool = false) -> CollectionGrid {
+        CollectionGrid(files: urls, size: size, square: square, horizontal: true, commit: { _ in })
+    }
+    let model = row(files)
+    let source = model.makeCoordinator()
+    source.ratios = [files[0]: 2, files[1]: 0.5, files[2]: 1]
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    let side = CGFloat(size.rawValue)
+    scroll.frame = CGRect(x: 0, y: 0, width: 4 * side + 64, height: side + 16)
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    scroll.layoutSubtreeIfNeeded()
+    grid.reloadData()
+    func frames() throws -> [CGRect] {
+        grid.layoutSubtreeIfNeeded()
+        return try files.indices.map { index in
+            let tile = try #require(grid.item(at: IndexPath(item: index, section: 0)))
+            return tile.view.frame
+        }
+    }
+
+    let first = try frames()
+    #expect(first.map(\.width) == [side / 2, side * 2, side])
+    #expect(first.allSatisfy { $0.height == side && $0.minY == first[0].minY })
+    #expect(first[1].minX - first[0].maxX == 8)
+    #expect(first[2].minX - first[1].maxX == 8)
+    source.update(row(files, square: true), in: scroll)
+    let squares = try frames()
+    #expect(squares.allSatisfy { $0.width == side && $0.height == side })
+    source.update(model, in: scroll)
+    #expect(try frames() == first)
+
+    source.update(row([files[2], files[0], files[1]]), in: scroll)
+    #expect(try frames().map(\.width) == [side, side / 2, side * 2])
 }
 
 @MainActor
