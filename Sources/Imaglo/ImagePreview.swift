@@ -2,10 +2,56 @@ import SwiftUI
 import ImageIO
 import GalleryCore
 
-struct PreviewTarget: Identifiable {
-    let url: URL
-    var movie: MoviePlayback?
-    var id: URL { url }
+// The sheet keeps one identity while its media changes. Each grid already has
+// the exact order to browse, including filters, shuffles and horizontal rows.
+@MainActor @Observable
+final class PreviewTarget: Identifiable {
+    private(set) var url: URL
+    private(set) var movie: MoviePlayback?
+    private weak var grid: GalleryCollectionView?
+    private var index: Int
+    private let original: URL
+
+    init(url: URL, movie: MoviePlayback? = nil, grid: GalleryCollectionView? = nil, index: Int = 0) {
+        self.url = url
+        self.movie = movie
+        self.grid = grid
+        self.index = index
+        original = url
+    }
+
+    private func currentIndex(in files: [URL]) -> Int? {
+        if files.indices.contains(index), files[index] == url { return index }
+        return files.firstIndex(of: url)
+    }
+
+    func move(forward: Bool) {
+        guard let source = grid?.dataSource as? CollectionGrid.Source else { return }
+        let files = source.model.files
+        // Removing the current favorite shifts its successor into the same slot.
+        let next: Int
+        if let current = currentIndex(in: files) {
+            next = current + (forward ? 1 : -1)
+        } else {
+            next = min(index, files.count) - (forward ? 0 : 1)
+        }
+        guard files.indices.contains(next) else { return }
+        index = next
+        movie = nil
+        url = files[next]
+    }
+
+    func returnToGrid() {
+        guard let grid, let source = grid.dataSource as? CollectionGrid.Source,
+              !grid.isHiddenOrHasHiddenAncestor else { return }
+        grid.window?.makeFirstResponder(grid)
+        guard url != original, let item = currentIndex(in: source.model.files) else { return }
+        grid.layoutSubtreeIfNeeded()
+        let path = IndexPath(item: item, section: 0)
+        if let frame = grid.collectionViewLayout?.layoutAttributesForItem(at: path)?.frame {
+            grid.scrollToVisible(frame)
+        }
+    }
 }
 
 enum PreviewDecoder {
@@ -28,14 +74,12 @@ enum PreviewDecoder {
 
 struct ImagePreview: View {
     let target: PreviewTarget
-    private var url: URL { target.url }
     let actions: ImageActions
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
-    @State private var image: CGImage?
-    @State private var failed = false
 
     var body: some View {
+        let url = target.url
         let video = FolderMedia.videos.includes(url)
         GeometryReader { geometry in
             let pixels = max(1, Int(max(geometry.size.width, geometry.size.height) * scale))
@@ -43,15 +87,11 @@ struct ImagePreview: View {
                 Color.black
                 if video {
                     MoviePreview(target: target)
-                } else if let image {
-                    Image(image, scale: scale, label: Text(url.lastPathComponent))
-                        .resizable().scaledToFit()
-                } else if failed {
-                    ContentUnavailableView("画像を開けませんでした", systemImage: "photo")
                 } else {
-                    ProgressView()
+                    PreviewImage(url: url, pixels: pixels, scale: scale)
                 }
             }
+            .id(url)
             .overlay(alignment: .topLeading) {
                 Button("閉じる", systemImage: "xmark.circle.fill") { dismiss() }
                     .labelStyle(.iconOnly).buttonStyle(.plain).font(.title)
@@ -92,20 +132,83 @@ struct ImagePreview: View {
                 dismiss()
                 return .handled
             }
-            .task(id: pixels) {
-                guard !video else { return }
-                if FolderMedia.gifs.includes(url) {
-                    let success = await GIFPlayback.play(url, maxPixels: pixels) { frame in
-                        if !Task.isCancelled { image = frame }
-                    }
-                    if !Task.isCancelled { failed = !success }
-                    return
-                }
-                let result = await PreviewDecoder.load(url, maxPixels: pixels)
-                guard !Task.isCancelled else { return }
-                image = result
-                failed = result == nil
+        }
+        .background(PreviewKeys(target: target))
+        .onDisappear { target.returnToGrid() }
+    }
+}
+
+private struct PreviewImage: View {
+    let url: URL
+    let pixels: Int
+    let scale: CGFloat
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(image, scale: scale, label: Text(url.lastPathComponent))
+                    .resizable().scaledToFit()
+            } else if failed {
+                ContentUnavailableView("画像を開けませんでした", systemImage: "photo")
+            } else {
+                ProgressView()
             }
         }
+        .task(id: pixels) {
+            if FolderMedia.gifs.includes(url) {
+                let success = await GIFPlayback.play(url, maxPixels: pixels) { frame in
+                    if !Task.isCancelled { image = frame }
+                }
+                if !Task.isCancelled { failed = !success }
+                return
+            }
+            let result = await PreviewDecoder.load(url, maxPixels: pixels)
+            guard !Task.isCancelled else { return }
+            image = result
+            failed = result == nil
+        }
+    }
+}
+
+// The native player can take focus. Match only unmodified arrows in this sheet.
+struct PreviewKeys: NSViewRepresentable {
+    let target: PreviewTarget
+
+    final class Region: NSView {
+        var target: PreviewTarget?
+        var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func handle(_ event: NSEvent) -> Bool {
+            guard let target, let window, event.window === window, window.attachedSheet == nil,
+                  !isHiddenOrHasHiddenAncestor,
+                  event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty else { return false }
+            switch event.specialKey {
+            case .leftArrow: target.move(forward: false)
+            case .rightArrow: target.move(forward: true)
+            default: return false
+            }
+            return true
+        }
+    }
+
+    func makeNSView(context: Context) -> Region {
+        let view = Region()
+        view.target = target
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+            view?.handle(event) == true ? nil : event
+        }
+        return view
+    }
+
+    func updateNSView(_ view: Region, context: Context) { view.target = target }
+
+    static func dismantleNSView(_ view: Region, coordinator: ()) {
+        if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
+        view.monitor = nil
+        view.target = nil
     }
 }

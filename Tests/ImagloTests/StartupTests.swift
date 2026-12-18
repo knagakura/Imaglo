@@ -92,6 +92,24 @@ import Testing
     #expect(!window.isVisible)
 }
 
+@Test func folderStartAcceptsDirectoriesButNotFilesOrApplications() async throws {
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let package = root.appendingPathComponent("Example.app", isDirectory: true)
+    try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appendingPathComponent("example.png")
+    try Data().write(to: file)
+    #expect(await FolderStart.droppedFolder(URL(fileURLWithPath: root.path, isDirectory: false)) == root)
+    #expect(await FolderStart.droppedFolder(file) == nil)
+    #expect(await FolderStart.droppedFolder(package) == nil)
+    #expect(await FolderStart.droppedFolder(root.appendingPathComponent("missing")) == nil)
+    let cancelled = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return await FolderStart.droppedFolder(root)
+    }
+    #expect(await cancelled.value == nil)
+}
+
 @Test @MainActor func folderStartFitsShortWindows() async throws {
     _ = NSApplication.shared
     let suite = "ImagloTests.\(UUID())"

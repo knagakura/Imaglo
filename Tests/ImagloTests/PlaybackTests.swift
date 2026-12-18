@@ -108,6 +108,15 @@ private func makeVideo(_ url: URL) async throws {
 }
 
 @MainActor
+private func findPlayer(_ view: NSView) -> AVPlayerView? {
+    if let player = view as? AVPlayerView { return player }
+    for child in view.subviews {
+        if let player = findPlayer(child) { return player }
+    }
+    return nil
+}
+
+@MainActor
 @Test func moviePreviewHostsNativePlayerAndAdvancesVideoOffscreen() async throws {
     _ = NSApplication.shared
     let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
@@ -120,13 +129,6 @@ private func makeVideo(_ url: URL) async throws {
     host.frame = frame
     window.contentView = host
 
-    func findPlayer(_ view: NSView) -> AVPlayerView? {
-        if let player = view as? AVPlayerView { return player }
-        for child in view.subviews {
-            if let player = findPlayer(child) { return player }
-        }
-        return nil
-    }
     let deadline = ContinuousClock.now + .seconds(5)
     while ContinuousClock.now < deadline {
         host.layoutSubtreeIfNeeded()
@@ -151,6 +153,75 @@ private func makeVideo(_ url: URL) async throws {
     #expect(view.player == nil)
     #expect(player.rate == 0)
     #expect(player.currentItem == nil)
+}
+
+@MainActor
+@Test func previewArrowsReplaceRenderedPixelsAndStopThePreviousMovie() async throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let still = root.appendingPathComponent("still.png")
+    let gif = root.appendingPathComponent("moving.gif")
+    let movie = root.appendingPathComponent("movie.mov")
+    let canvas = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+        bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    canvas.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+    canvas.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+    let writer = try #require(CGImageDestinationCreateWithURL(still as CFURL, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(writer, try #require(canvas.makeImage()), nil)
+    try #require(CGImageDestinationFinalize(writer))
+    try makeGIF(gif)
+    try await makeVideo(movie)
+    var preview: PreviewTarget?
+    let model = CollectionGrid(files: [still, gif, movie], size: .tiny, square: true,
+                               preview: { preview = $0 }, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    let frame = NSRect(x: 0, y: 0, width: 360, height: 260)
+    scroll.frame = frame
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    try #require(grid.preview(at: IndexPath(item: 0, section: 0)))
+    let target = try #require(preview)
+    let sheet = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    defer { sheet.contentView = nil }
+    let host = NSHostingView(rootView: ImagePreview(target: target, actions: ImageActions()))
+    sheet.contentView = host
+    func center() -> NSColor? {
+        let rect = NSRect(x: host.bounds.midX - 1, y: host.bounds.midY - 1, width: 2, height: 2)
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+        host.cacheDisplay(in: rect, to: bitmap)
+        return bitmap.colorAt(x: 0, y: 0)?.usingColorSpace(.deviceRGB)
+    }
+    func wait(until ready: () -> Bool) async throws {
+        let limit = ContinuousClock.now + .seconds(3)
+        repeat {
+            host.layoutSubtreeIfNeeded()
+            if ready() { return }
+            try await Task.sleep(for: .milliseconds(15))
+        } while ContinuousClock.now < limit
+        try #require(ready())
+    }
+    try await wait { (center()?.greenComponent ?? 0) > 0.85 }
+    NSApp.sendEvent(try previewArrow(in: sheet, forward: true))
+    try await wait { (center()?.blueComponent ?? 0) > 0.85 }
+    try await wait { (center()?.redComponent ?? 0) > 0.85 }
+    NSApp.sendEvent(try previewArrow(in: sheet, forward: true))
+    try await wait { findPlayer(host)?.player?.timeControlStatus == .playing }
+    let old = try #require(findPlayer(host)?.player)
+    NSApp.sendEvent(try previewArrow(in: sheet, forward: false))
+    host.layoutSubtreeIfNeeded()
+    NSApp.sendEvent(try previewArrow(in: sheet, forward: false))
+    try await wait { old.currentItem == nil && (center()?.greenComponent ?? 0) > 0.85 }
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(target.url == still)
+    #expect((center()?.greenComponent ?? 0) > 0.85)
+    #expect(old.rate == 0 && !sheet.isVisible)
 }
 
 @MainActor
@@ -253,10 +324,12 @@ private func makeVideo(_ url: URL) async throws {
     model.allowsPlayback = true
     source.update(model, in: scroll)
     #expect(players[0].rate == 0 && players[1].rate > 0)
+    grid.selectionIndexPaths = [IndexPath(item: 0, section: 0), IndexPath(item: 1, section: 0)]
     try click(0)
     #expect(players[0].rate > 0 && players[1].rate > 0)
     try click(0, count: 2)
     #expect(previews.map(\.url) == [urls[0]])
+    #expect(grid.selectedFiles == urls)
     let target = try #require(previews.first)
     #expect(layers[0].player == nil && target.movie?.player === players[0])
     #expect(players[0].currentItem != nil && players[0].rate == 0)

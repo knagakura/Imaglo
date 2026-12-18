@@ -45,6 +45,8 @@ struct FolderStart: View {
     let retry: () -> Void
     let choose: () -> Void
     let open: (URL) -> Void
+    @State private var targeted = false
+    @State private var dropped: URL?
 
     private func name(_ url: URL) -> String {
         url.path == generatedRoot.path ? "生成画像" : url.lastPathComponent
@@ -73,6 +75,33 @@ struct FolderStart: View {
             ScrollView { content }
         }
         .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .overlay {
+            if targeted {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(.tint, lineWidth: 2)
+                    .padding(8).allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard urls.count == 1, let url = urls.first, url.isFileURL else { return false }
+            dropped = url
+            return true
+        } isTargeted: { targeted = $0 }
+        .task(id: dropped) { [dropped] in
+            guard let dropped else { return }
+            let folder = await Self.droppedFolder(dropped)
+            guard !Task.isCancelled, dropped == self.dropped else { return }
+            self.dropped = nil
+            if let folder { open(folder) }
+        }
+    }
+
+    nonisolated static func droppedFolder(_ url: URL) async -> URL? {
+        guard url.isFileURL, !Task.isCancelled,
+              let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+              info.isDirectory == true, info.isPackage != true else { return nil }
+        return URL(fileURLWithPath: url.path, isDirectory: true).standardized
     }
 
     private var content: some View {

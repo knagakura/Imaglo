@@ -57,7 +57,7 @@ Already downloaded the ZIP? Extract it and open Terminal in the folder containin
 swift run Imaglo
 ```
 
-The first run builds the app before opening a window. Click **フォルダを開く…** or press <kbd>⌘O</kbd> and choose a folder with images directly inside it.
+The first run builds the app before opening a window. Drop a folder from Finder onto the start screen, click **フォルダを開く…**, or press <kbd>⌘O</kbd>. Choose a folder with images directly inside it.
 
 On your next visit, click a folder under **最近開いたフォルダ** to reopen it. The start screen lists the last ten folders you opened, newest first, without loading their images. While browsing, use the clock menu in the toolbar. Click **×** to forget one folder or **履歴を消去** to clear the list. Neither action changes your files, saved order, or marks.
 
@@ -102,6 +102,8 @@ In both row views, images share a height and keep their natural proportions unle
 
 GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
 
+Use the left and right arrows in the preview to follow the current order, including searches and shuffles. In **By Date** or **By Chat**, navigation stops at the ends of the current row. Close the preview to see the last item you viewed without losing your original selection.
+
 Click a video to loop it silently in place. Click it again to pause, or click another video to watch both side by side. Double-click or press <kbd>Space</kbd> to continue in a larger player with sound. Other videos pause until you close the preview with <kbd>Esc</kbd>. Playback depends on the formats and codecs supported by macOS.
 
 <details>
@@ -137,6 +139,7 @@ Refreshing keeps the gallery in view. Pull down at the top until the arrow chang
 | Reveal the selection in Finder | Right-click → **Finderに表示** |
 | Play or pause a video in place | Click its thumbnail |
 | Enlarge an image or video | Double-click it or select it and press <kbd>Space</kbd> |
+| Previous or next item in the preview | <kbd>←</kbd> or <kbd>→</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
 | Scroll in By Date or By Chat | Swipe across an unselected image to scroll the row, or vertically to browse days or chats |
 | Drag an image in a row | Select it first or hold briefly before dragging |

@@ -49,6 +49,7 @@ final class VideoClick: NSGestureRecognizer {
 final class GalleryCollectionView: NSCollectionView {
     private var drag: (number: Int, indices: IndexSet)?
     private let insertionLine = CALayer()
+    private var lastPress: (path: IndexPath, selection: Set<IndexPath>)?
 
     func beginReorder(number: Int, indices: IndexSet) {
         endReorder()
@@ -59,6 +60,7 @@ final class GalleryCollectionView: NSCollectionView {
     func endReorder(number: Int? = nil) {
         if let number, number != drag?.number { return }
         drag = nil
+        lastPress = nil
         insertionLine.removeFromSuperlayer()
     }
 
@@ -129,6 +131,7 @@ final class GalleryCollectionView: NSCollectionView {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        lastPress = nil
         if drag != nil {
             endReorder()
         } else if !selectionIndexPaths.isEmpty {
@@ -150,6 +153,7 @@ final class GalleryCollectionView: NSCollectionView {
         guard let path = indexPathForItem(at: point),
               let tile = currentTile(at: path), tile.videoRequest == pressed else { return }
         window?.makeFirstResponder(self)
+        lastPress = (path, selectionIndexPaths)
         selectionIndexPaths = [path]
         tile.toggleVideo()
     }
@@ -158,15 +162,28 @@ final class GalleryCollectionView: NSCollectionView {
     func preview(at path: IndexPath) -> Bool {
         guard let source = dataSource as? CollectionGrid.Source,
               let tile = currentTile(at: path), let url = tile.url else { return false }
-        source.model.preview(PreviewTarget(url: url, movie: tile.detachMovie()))
+        source.model.preview(PreviewTarget(url: url, movie: tile.detachMovie(), grid: self, index: path.item))
         return true
     }
 
     override func mouseDown(with event: NSEvent) {
+        let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
         if event.clickCount == 2, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-           let path = indexPathForItem(at: convert(event.locationInWindow, from: nil)),
-           preview(at: path) { return }
+           let path, currentTile(at: path) != nil {
+            // The first click may already have collapsed a multiple selection.
+            if let lastPress, lastPress.path == path, lastPress.selection.contains(path),
+               lastPress.selection.count > 1, selectionIndexPaths == [path] {
+                selectionIndexPaths = lastPress.selection
+            }
+            if preview(at: path) { return }
+        }
+        lastPress = path.map { ($0, selectionIndexPaths) }
         super.mouseDown(with: event)
+    }
+
+    private var primarySelection: IndexPath? {
+        if let path = lastPress?.path, selectionIndexPaths.contains(path) { return path }
+        return selectionIndexPaths.min()
     }
 
     var selectedFiles: [URL] {
@@ -209,7 +226,7 @@ final class GalleryCollectionView: NSCollectionView {
             if !event.isARepeat { source.model.actions.mark(.favorite, selectedFiles) }
         } else if event.charactersIgnoringModifiers == " ",
                   event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-                  let path = selectionIndexPaths.min(), preview(at: path) {
+                  let path = primarySelection, preview(at: path) {
             return
         } else {
             super.keyDown(with: event)
