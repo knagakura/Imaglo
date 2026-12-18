@@ -26,8 +26,7 @@ final class PreviewTarget: Identifiable {
     }
 
     func move(forward: Bool) {
-        guard let source = grid?.dataSource as? CollectionGrid.Source else { return }
-        let files = source.model.files
+        guard let files = grid?.displayedFiles else { return }
         // Removing the current favorite shifts its successor into the same slot.
         let next: Int
         if let current = currentIndex(in: files) {
@@ -42,10 +41,10 @@ final class PreviewTarget: Identifiable {
     }
 
     func returnToGrid() {
-        guard let grid, let source = grid.dataSource as? CollectionGrid.Source,
+        guard let grid, let files = grid.displayedFiles,
               !grid.isHiddenOrHasHiddenAncestor else { return }
         grid.window?.makeFirstResponder(grid)
-        guard url != original, let item = currentIndex(in: source.model.files) else { return }
+        guard url != original, let item = currentIndex(in: files) else { return }
         grid.layoutSubtreeIfNeeded()
         let path = IndexPath(item: item, section: 0)
         if let frame = grid.collectionViewLayout?.layoutAttributesForItem(at: path)?.frame {
