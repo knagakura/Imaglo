@@ -26,15 +26,62 @@ Imaglo remembers the order locally as a list of file paths. No renaming, moving,
 
 ## Quick start
 
-This early preview has a Japanese interface. With Swift 6 installed, run the following from the repository root:
+This early preview runs on **macOS 14 or later**. The interface is in Japanese. Have a folder with a few images ready for your first run.
+
+### 1. Check your Mac
+
+In Terminal, check that Swift 6 and the macOS SDK are available:
+
+```sh
+swift --version
+xcrun --sdk macosx --show-sdk-path
+```
+
+If the tools are missing, run `xcode-select --install` and finish [Apple’s Command Line Tools setup](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/). If Swift reports a version below 6.0, update Xcode or the Command Line Tools before continuing.
+
+### 2. Get the source
+
+On GitHub, choose **Code → HTTPS** and copy the repository URL. In Terminal, replace `REPO_URL` below with that URL:
+
+```sh
+git clone --branch mainline REPO_URL Imaglo
+cd Imaglo
+```
+
+Already downloaded the ZIP? Extract it and open Terminal in the folder containing `Package.swift` instead.
+
+### 3. Launch Imaglo
 
 ```sh
 swift run Imaglo
 ```
 
-Press <kbd>⌘O</kbd> to open a folder, or choose **Downloads**. Images start out sorted by creation date, newest first. Drag one or more images into place and Imaglo saves the new order for that folder.
+The first run builds the app before opening a window. By default, Imaglo starts with a folder picker button (`フォルダを開く…`), not a preloaded gallery. Press <kbd>⌘O</kbd> and choose a folder with images directly inside it.
 
-Imaglo opens without a folder by default. To start in the current folder next time, click the **house icon** in the toolbar. Click it again to clear the preference.
+To open the same folder on the next launch, click the **house icon** in the toolbar. Click it again to clear the preference.
+
+<details>
+<summary>Check that reordering works</summary>
+
+1. Open a fresh folder with three distinct images. Call them A, B, and C in the order you see them. The initial order is newest first by creation date.
+2. Drag C onto the left half of A. The gallery should now read **C, A, B**.
+3. Press <kbd>⌘R</kbd>. The order should stay **C, A, B**, and all three filenames should be unchanged in Finder.
+
+</details>
+
+<details>
+<summary>Build a standalone app for Finder</summary>
+
+Quit the running copy. From the same directory, run:
+
+```sh
+sh Scripts/bundle.sh
+open .build/Imaglo.app
+```
+
+To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in Finder, then copy it to Applications.
+
+</details>
 
 ## Gallery views
 
