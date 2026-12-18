@@ -5,11 +5,11 @@ import Testing
 
 @MainActor
 @Test(arguments: [true, false])
-func controlsLeaveRoomForNavigationAtMinimumWindowWidth(byChat: Bool) {
+func controlsLeaveRoomForNavigationAtMinimumWindowWidth(showingRows: Bool) {
     _ = NSApplication.shared
     for size in TileSize.allCases {
         let compact = NSHostingView(rootView: ViewControls(size: .constant(size), square: .constant(false),
-                                                           byChat: byChat, compact: true))
+                                                           showingRows: showingRows, compact: true))
         let width = compact.fittingSize.width
         #expect(width > 0 && width <= 160)
     }

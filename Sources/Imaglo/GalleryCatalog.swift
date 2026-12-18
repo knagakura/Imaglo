@@ -72,11 +72,13 @@ enum GallerySection: String, CaseIterable {
 
 @MainActor @Observable
 final class GalleryCatalog {
-    static let shared = GalleryCatalog()
-    private let store = MarkStore(directory: URL.applicationSupportDirectory.appending(path:
-        Bundle.main.bundleIdentifier == "local.imaglo.viewer.preview" ? "Imaglo Preview" : "Imaglo"))
+    static let shared = GalleryCatalog(store: MarkStore(directory: URL.applicationSupportDirectory.appending(path:
+        Bundle.main.bundleIdentifier == "local.imaglo.viewer.preview" ? "Imaglo Preview" : "Imaglo")))
+    private let store: MarkStore
     private(set) var marks = MarkSnapshot.empty
     var error: String?
+
+    init(store: MarkStore) { self.store = store }
 
     func refresh() async throws {
         let loaded = try await store.load()

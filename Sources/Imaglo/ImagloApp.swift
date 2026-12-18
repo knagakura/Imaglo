@@ -24,7 +24,7 @@ private enum Location: Hashable {
 }
 
 struct Gallery: View {
-    private let catalog = GalleryCatalog.shared
+    private let catalog: GalleryCatalog
     @State private var transfer = ImageTransfer()
     @State private var section: GallerySection = .folder
     @State private var mediaSources: [GallerySection: MediaSource] = [:]
@@ -66,9 +66,17 @@ struct Gallery: View {
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
     @Environment(\.undoManager) private var undoManager
-    @State private var book = OrderBook()
-    @State private var library = Library()
-    @State private var folder: URL? = initialFolder(from: .standard)
+    @State private var book: OrderBook
+    @State private var library: Library
+    @State private var folder: URL?
+
+    init(folder: URL? = Gallery.initialFolder(from: .standard), library: Library = Library(),
+         catalog: GalleryCatalog = .shared, book: OrderBook = OrderBook()) {
+        self.catalog = catalog
+        _book = State(initialValue: book)
+        _library = State(initialValue: library)
+        _folder = State(initialValue: folder)
+    }
 
     static func initialFolder(from defaults: UserDefaults) -> URL? {
         guard let path = defaults.string(forKey: "startupFolder"), path.hasPrefix("/") else { return nil }
@@ -77,12 +85,16 @@ struct Gallery: View {
     @State private var files: [URL] = []
     @State private var load = GalleryLoad()
     @State private var byChat = false
+    @AppStorage("downloadsByDay") private var downloadsByDay = true
+    private var grouping: RowGrouping? { section == .folder ? library.grouping(in: folder) : nil }
+    private var rowMode: Binding<Bool> { grouping == .day ? $downloadsByDay : $byChat }
+    private var showsRows: Bool { grouping != nil && rowMode.wrappedValue && shuffle == nil }
     @State private var pull = PullToRefresh()
-    @State private var chatAtTop = true
+    @State private var rowsAtTop = true
     @State private var gridPosition = ScrollOffset()
-    @State private var rowPositions: [URL: ScrollOffset] = [:]
-    @State private var topChat: URL?
-    @State private var rows: [ChatRow]?
+    @State private var rowPositions: [GalleryRowID: ScrollOffset] = [:]
+    @State private var topRow: GalleryRowID?
+    @State private var rows: [GalleryRow] = []
     @State private var preview: PreviewTarget?
 
     private func showPreview(_ url: URL) {
@@ -91,7 +103,7 @@ struct Gallery: View {
     }
 
     private var atTop: Bool {
-        if byChat { return chatAtTop }
+        if showsRows { return rowsAtTop }
         let position = shuffle == nil ? gridPosition : shufflePosition
         guard let scroll = position.grid?.enclosingScrollView else { return true }
         return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
@@ -99,18 +111,18 @@ struct Gallery: View {
 
     private func refreshFromTop() {
         guard !load.loading, preview == nil, atTop else { return }
-        if byChat { topChat = nil }
         refresh()
     }
 
     private func refresh() {
         pull.cancel()
+        if showsRows && rowsAtTop { topRow = nil }
         load.refresh()
     }
 
-    private func chatPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
-        guard byChat, !load.loading else { return }
-        pull.receive(phase, dy: delta, atTop: chatAtTop, refresh: refreshFromTop)
+    private func rowPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
+        guard showsRows, !load.loading else { return }
+        pull.receive(phase, dy: delta, atTop: rowsAtTop, refresh: refreshFromTop)
     }
 
     var body: some View {
@@ -129,7 +141,7 @@ struct Gallery: View {
         .alert("画像の印を保存できませんでした", isPresented: Binding(
             get: { catalog.error != nil }, set: { if !$0 { catalog.error = nil } }
         )) { Button("OK") { catalog.error = nil } } message: { Text(catalog.error ?? "") }
-        .onChange(of: byChat) { pull.cancel(); resetOrdering() }
+        .onChange(of: showsRows) { pull.cancel(); resetOrdering() }
         .onChange(of: shuffle?.id) { pull.cancel() }
         .alert("並び順を保存できませんでした", isPresented: Binding(
             get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
@@ -208,9 +220,9 @@ struct Gallery: View {
             }
         )) {
             if folder == nil { Text("場所").tag(Location.folder(nil)) }
-            Text("Downloads").tag(Location.folder(.downloadsDirectory))
+            Text("Downloads").tag(Location.folder(library.downloadsRoot))
             Text("生成画像").tag(Location.folder(library.generatedRoot))
-            if let folder, folder != .downloadsDirectory, !library.supportsChats(in: folder) {
+            if let folder, library.grouping(in: folder) == nil {
                 Text(folder.lastPathComponent).tag(Location.folder(folder))
             }
             ForEach(GallerySection.allCases.dropFirst(), id: \.self) { album in
@@ -228,34 +240,36 @@ struct Gallery: View {
         .labelStyle(.iconOnly).fixedSize().help("場所")
     }
 
-    private var chatPicker: some View {
-        Picker("表示", selection: $byChat) {
+    private var rowLabel: String { grouping == .day ? "日付別" : "チャット別" }
+
+    private var rowPicker: some View {
+        Picker("表示", selection: rowMode) {
             Text("一覧").tag(false)
-            Text("チャット別").tag(true)
+            Text(rowLabel).tag(true)
         }.pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 
     @ViewBuilder private var locations: some View {
-        let hasChats = section == .folder && library.supportsChats(in: folder)
+        let hasRows = grouping != nil
         ViewThatFits(in: .horizontal) {
             HStack {
                 locationPicker().pickerStyle(.segmented)
-                if hasChats { chatPicker }
+                if hasRows { rowPicker }
             }.fixedSize()
             HStack {
                 locationMenu
                 locationPicker(compact: true).pickerStyle(.segmented)
-                if hasChats { chatPicker }
+                if hasRows { rowPicker }
             }.fixedSize()
             HStack {
                 locationPicker().pickerStyle(.menu)
-                if hasChats { chatPicker }
+                if hasRows { rowPicker }
             }.fixedSize()
             HStack(spacing: 6) {
                 locationMenu
-                if hasChats {
-                    Toggle("チャット別", systemImage: "rectangle.stack", isOn: $byChat)
-                        .labelStyle(.iconOnly).toggleStyle(.button).help("チャット別")
+                if hasRows {
+                    Toggle(rowLabel, systemImage: grouping == .day ? "calendar" : "rectangle.stack", isOn: rowMode)
+                        .labelStyle(.iconOnly).toggleStyle(.button).help(rowLabel)
                 }
             }.controlSize(.small)
         }
@@ -280,7 +294,7 @@ struct Gallery: View {
                     locations
                 }
                 if !searchPresented { Spacer(minLength: 0) }
-                ViewControls(size: $size, square: $square, byChat: byChat, compact: width < 560)
+                ViewControls(size: $size, square: $square, showingRows: showsRows, compact: width < 560)
                     .layoutPriority(1)
             }
             .padding(.horizontal, 12).padding(.top, 8)
@@ -293,14 +307,16 @@ struct Gallery: View {
                     Button("フォルダを開く…", action: choose)
                 } else {
                     ZStack {
-                        OrderedGrid(book: book, section: section, actions: actions,
-                                    matches: matches, filtering: !searchText.isEmpty,
-                                    scope: orderScope,
-                                    files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
-                                    animateGIFs: !byChat && shuffle == nil && preview == nil, snapshot: load.displayed)
-                            .opacity(byChat || shuffle != nil ? 0 : 1)
-                            .allowsHitTesting(!byChat && shuffle == nil)
-                            .accessibilityHidden(byChat || shuffle != nil)
+                        if grouping != .day || !showsRows {
+                            OrderedGrid(book: book, section: section, actions: actions,
+                                        matches: matches, filtering: !searchText.isEmpty,
+                                        scope: orderScope,
+                                        files: sourceFiles, size: size, square: square, position: gridPosition, preview: showPreview,
+                                        animateGIFs: !showsRows && shuffle == nil && preview == nil, snapshot: load.displayed)
+                                .opacity(showsRows || shuffle != nil ? 0 : 1)
+                                .allowsHitTesting(!showsRows && shuffle == nil)
+                                .accessibilityHidden(showsRows || shuffle != nil)
+                        }
                         if let shuffle {
                             CollectionGrid(files: shuffle.files, size: size, square: square,
                                            position: shufflePosition, preview: showPreview, actions: shuffleActions,
@@ -312,8 +328,8 @@ struct Gallery: View {
                                     if self.shuffle?.files.isEmpty == true { endShuffle() }
                                 }
                         }
-                        if section == .folder && library.supportsChats(in: folder) {
-                            chatList.opacity(byChat ? 1 : 0).allowsHitTesting(byChat).accessibilityHidden(!byChat)
+                        if grouping == .chat || showsRows {
+                            rowList.opacity(showsRows ? 1 : 0).allowsHitTesting(showsRows).accessibilityHidden(!showsRows)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -342,7 +358,7 @@ struct Gallery: View {
                 }.pickerStyle(.inline)
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: draw)
-                    .disabled(byChat || searchPresented || section == .hidden || candidates.count < 2)
+                    .disabled(showsRows || searchPresented || section == .hidden || candidates.count < 2)
             }.help("並び順: " + book.sort.rawValue).disabled(shuffle != nil || load.initial)
             Button("再読み込み", systemImage: "arrow.clockwise", action: refresh)
                 .keyboardShortcut("r").disabled(load.loading || (section == .folder && folder == nil))
@@ -380,40 +396,53 @@ struct Gallery: View {
         }
     }
 
-    @ViewBuilder private var chatList: some View {
-        if let rows {
-            let rows = rows.filter { row in
-                row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false }
-            }
-            if rows.isEmpty {
-                ContentUnavailableView(matches == nil ? "画像がありません" : "該当する画像がありません", systemImage: "photo")
-                    .onAppear { chatAtTop = true }
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(rows) { row in
-                            VStack(alignment: .leading) {
-                                ChatRowTitle(title: row.id == folder ? "直下の画像" : row.id.lastPathComponent)
-                                OrderedGrid(book: book, section: .folder, actions: actions,
-                                            matches: matches, filtering: !searchText.isEmpty,
-                                            scope: "chat:" + row.id.path, files: row.images, size: size, square: square,
-                                            horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
-                                            preview: showPreview, chatPull: chatPull, animateGIFs: byChat && preview == nil,
-                                            snapshot: load.displayed)
-                                    .frame(height: CGFloat(size.rawValue) + 16)
-                            }
-                            .padding(.horizontal, 12)
-                            .containerRelativeFrame(.horizontal, alignment: .leading)
+    @ViewBuilder private var rowList: some View {
+        let visibleRows = rows.filter { row in
+            row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false }
+        }
+        if visibleRows.isEmpty {
+            ContentUnavailableView(section.emptyMessage(filtered: matches != nil), systemImage: "photo")
+                .onAppear { rowsAtTop = true }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(visibleRows) { row in
+                        VStack(alignment: .leading) {
+                            rowTitle(row.id)
+                            OrderedGrid(book: book, section: .folder, actions: actions,
+                                        matches: matches, filtering: !searchText.isEmpty,
+                                        scope: row.id.orderScope, files: row.images, size: size, square: square,
+                                        horizontal: true, position: rowPositions[row.id] ?? ScrollOffset(),
+                                        preview: showPreview, chatPull: rowPull, animateGIFs: showsRows && preview == nil,
+                                        snapshot: load.displayed)
+                                .frame(height: CGFloat(size.rawValue) + 16)
                         }
-                    }.scrollTargetLayout().padding(.top, 4)
-                    .onGeometryChange(for: Bool.self) { geometry in
-                        geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
-                    } action: { chatAtTop = $0 }
-                }.scrollPosition(id: $topChat, anchor: .top)
-                    .scrollBounceBehavior(.always, axes: .vertical)
+                        .padding(.horizontal, 12)
+                        .containerRelativeFrame(.horizontal, alignment: .leading)
+                    }
+                }.scrollTargetLayout().padding(.top, 4)
+                .onGeometryChange(for: Bool.self) { geometry in
+                    geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
+                } action: { rowsAtTop = $0 }
+            }.scrollPosition(id: $topRow, anchor: .top)
+                .scrollBounceBehavior(.always, axes: .vertical)
+        }
+    }
+
+    @ViewBuilder private func rowTitle(_ id: GalleryRowID) -> some View {
+        switch id {
+        case .chat(let url):
+            ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
+        case .day(let day):
+            Group {
+                if let day {
+                    Text(day, format: .dateTime.year().month().day().weekday(.abbreviated).locale(Locale(identifier: "ja_JP")))
+                } else {
+                    Text("日付不明")
+                }
             }
-        } else if byChat {
-            ProgressView()
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
         }
     }
 
@@ -429,13 +458,22 @@ struct Gallery: View {
             byChat = false
             gridPosition = ScrollOffset()
             rowPositions = [:]
-            topChat = nil
+            topRow = nil
             load = GalleryLoad()
         } else {
             refresh()
         }
         section = .folder
         folder = target
+    }
+}
+
+extension GalleryRowID {
+    var orderScope: String {
+        switch self {
+        case .chat(let url): "chat:" + url.path
+        case .day(let day): "downloads:day:" + (day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown")
+        }
     }
 }
 

@@ -4,7 +4,7 @@ import GalleryCore
 struct ViewControls: View {
     @Binding var size: TileSize
     @Binding var square: Bool
-    let byChat: Bool
+    let showingRows: Bool
     let compact: Bool
 
     private var sizes: some View {
@@ -17,7 +17,7 @@ struct ViewControls: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if byChat {
+            if showingRows {
                 Toggle("正方形", systemImage: "square", isOn: $square)
                     .labelStyle(.iconOnly).toggleStyle(.button).help("正方形に切り抜く")
             } else {

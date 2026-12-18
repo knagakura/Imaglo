@@ -14,10 +14,22 @@ public enum FolderMedia: Sendable {
     }
 }
 
-public struct ChatRow: Identifiable, Sendable {
-    public let id: URL
+public enum RowGrouping: Sendable {
+    case chat, day
+}
+
+public enum GalleryRowID: Hashable, Sendable {
+    case chat(URL)
+    case day(Date?)
+}
+
+public struct ImageRow<ID: Hashable & Sendable>: Identifiable, Sendable {
+    public let id: ID
     public let images: [URL]
 }
+
+public typealias ChatRow = ImageRow<URL>
+public typealias GalleryRow = ImageRow<GalleryRowID>
 
 public enum MediaSource: Hashable, Sendable {
     case combined
@@ -32,27 +44,37 @@ public enum MediaSource: Hashable, Sendable {
 public actor Library {
     public nonisolated let generatedRoot: URL
     public nonisolated let downloadsRoot: URL
+    private let calendar: Calendar
 
     public init(
         generatedRoot: URL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".codex/generated_images", isDirectory: true),
-        downloadsRoot: URL = .downloadsDirectory
+        downloadsRoot: URL = .downloadsDirectory,
+        calendar: Calendar = .autoupdatingCurrent
     ) {
         self.generatedRoot = generatedRoot.standardizedFileURL
         self.downloadsRoot = downloadsRoot.standardizedFileURL
+        self.calendar = calendar
     }
 
     public nonisolated func supportsChats(in folder: URL?) -> Bool {
         folder?.standardizedFileURL.path == generatedRoot.path
     }
 
+    public nonisolated func grouping(in folder: URL?) -> RowGrouping? {
+        guard let folder else { return nil }
+        if supportsChats(in: folder) { return .chat }
+        if folder.standardizedFileURL.path == downloadsRoot.path { return .day }
+        return nil
+    }
+
     public func snapshot(in folder: URL, media: FolderMedia = .images) throws
-        -> (files: [URL], rows: [ChatRow], modified: [URL: Date]) {
+        -> (files: [URL], rows: [GalleryRow], modified: [URL: Date]) {
         try snapshot(from: .folder(folder), media: media)
     }
 
     public func snapshot(from source: MediaSource, media: FolderMedia) throws
-        -> (files: [URL], rows: [ChatRow], modified: [URL: Date]) {
+        -> (files: [URL], rows: [GalleryRow], modified: [URL: Date]) {
         var all: [URL] = []
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
         var scanned = Set<URL>()
@@ -93,16 +115,30 @@ public actor Library {
             return left == right ? a.path.localizedStandardCompare(b.path) == .orderedAscending : left > right
         }
         try Task.checkCancellation()
-        guard media == .images, supportsChats(in: source.folderURL) else { return (sorted, [], modified) }
-        // The first occurrence of each chat is its newest image.
-        var order = [URL]()
-        var buckets = [URL: [URL]]()
+        guard media == .images, let grouping = grouping(in: source.folderURL) else { return (sorted, [], modified) }
+        // Newest first: each day is contiguous. Resolve local midnight only
+        // when crossing into an earlier day, including on daylight-saving changes.
+        var currentDay: Date?
+        var order = [GalleryRowID]()
+        var buckets = [GalleryRowID: [URL]]()
         for url in sorted {
-            let parent = url.deletingLastPathComponent()
-            if buckets[parent] == nil { order.append(parent) }
-            buckets[parent, default: []].append(url)
+            try Task.checkCancellation()
+            let id: GalleryRowID
+            switch grouping {
+            case .chat:
+                id = .chat(url.deletingLastPathComponent())
+            case .day:
+                if let date = dates[url], date != .distantPast {
+                    if date < (currentDay ?? .distantFuture) { currentDay = calendar.startOfDay(for: date) }
+                    id = .day(currentDay)
+                } else {
+                    id = .day(nil)
+                }
+            }
+            if buckets[id] == nil { order.append(id) }
+            buckets[id, default: []].append(url)
         }
-        return (sorted, order.map { ChatRow(id: $0, images: buckets[$0] ?? []) }, modified)
+        return (sorted, order.map { GalleryRow(id: $0, images: buckets[$0] ?? []) }, modified)
     }
 
     public func images(in folder: URL) throws -> [URL] {

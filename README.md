@@ -90,7 +90,11 @@ To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in
 
 Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
 
-**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation. With square cropping off, images share a height and keep their natural proportions. Each row keeps its own order, independent of the combined gallery.
+**Downloads** opens **By Date** (`日付別`) with one horizontal row per local calendar day, newest first. Imaglo uses the file's creation date, falling back to its modification date. Switch to **All** (`一覧`) for a single grid. Imaglo remembers your choice.
+
+**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation.
+
+In both row views, images share a height and keep their natural proportions unless square cropping is on. Each row keeps its own order, independent of the combined gallery.
 
 **GIF** and **Videos** (`動画`) bring together matching files from Downloads and Generated Images, regardless of which tab you visited last. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its source for the life of the window. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
@@ -129,8 +133,8 @@ Refreshing keeps the gallery in view. Pull down at the top until the arrow chang
 | Reveal the selection in Finder | Right-click → **Finderに表示** |
 | Preview an image or play a video | Double-click it or select it and press <kbd>Space</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
-| Scroll in By Chat | Swipe across an unselected image to scroll the row, or vertically to browse chats |
-| Drag an image in By Chat | Select it first or hold briefly before dragging |
+| Scroll in By Date or By Chat | Swipe across an unselected image to scroll the row, or vertically to browse days or chats |
+| Drag an image in a row | Select it first or hold briefly before dragging |
 | Insert before or after an image | Drag onto its left or right half |
 | Undo or redo a reorder | <kbd>⌘Z</kbd> or <kbd>⇧⌘Z</kbd> |
 | Send the original file to another app | Drag the thumbnail out of the gallery |
@@ -160,9 +164,9 @@ flowchart TD
 | Data | Where it lives |
 | :--- | :--- |
 | Original images and videos | In their existing folders. Reordering never writes to them. |
-| Manual order | One `.plist` per reordered folder view, chat row, or album. Each contains an ordered list of full file paths. |
+| Manual order | One `.plist` per reordered folder view, day, chat row, or album. Each contains an ordered list of full file paths. |
 | Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
-| Startup folder, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
+| Startup folder, Downloads view, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
 | Undo history, searches and shuffles | In memory, scoped to the current window. |
 
