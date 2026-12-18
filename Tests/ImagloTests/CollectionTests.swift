@@ -46,6 +46,39 @@ private final class Items: NSObject, NSCollectionViewDataSource {
 }
 
 @MainActor
+@Test func faceCropOnlyAffectsTheCurrentSquareThumbnail() async throws {
+    _ = NSApplication.shared
+    let tile = Tile()
+    let url = URL.temporaryDirectory.appendingPathComponent("portrait.png")
+    let canvas = try #require(CGContext(data: nil, width: 160, height: 320, bitsPerComponent: 8,
+        bytesPerRow: 640, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let original = try #require(canvas.makeImage())
+    tile.show(url, square: true, thumbnail: original) { _, _ in }
+    let layer = try #require(tile.view.layer?.sublayers?.first)
+    await tile.cropTask?.value
+    let crop = try #require(layer.contents) as! CGImage
+    #expect(crop.width == 160 && crop.height == 160)
+    #expect(tile.thumbnail === original)
+    tile.crop(false)
+    #expect((layer.contents as AnyObject?) === original)
+
+    tile.crop(true)
+    let cancelled = try #require(tile.cropTask)
+    tile.crop(false)
+    await cancelled.value
+    #expect((layer.contents as AnyObject?) === original)
+    tile.crop(true)
+    let stale = try #require(tile.cropTask)
+    let next = try #require(canvas.makeImage())
+    tile.show(url, square: false, thumbnail: next) { _, _ in }
+    await stale.value
+    #expect((layer.contents as AnyObject?) === next)
+    tile.clear()
+    #expect(layer.contents == nil)
+}
+
+@MainActor
 @Test(arguments: [(false, false), (false, true), (true, false)])
 func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) throws {
     _ = NSApplication.shared

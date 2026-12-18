@@ -346,6 +346,8 @@ private final class GridLayout: NSCollectionViewFlowLayout {
 final class Tile: NSCollectionViewItem {
     var url: URL? { current?.url }
     private(set) var thumbnail: CGImage?
+    private(set) var cropTask: Task<Void, Never>?
+    private var square = false
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
     private let surface = NSView()
@@ -377,31 +379,43 @@ final class Tile: NSCollectionViewItem {
     }
 
     func crop(_ square: Bool) {
+        self.square = square
+        cropTask?.cancel()
+        cropTask = nil
+        photo.contents = thumbnail
         photo.contentsGravity = square ? .resizeAspectFill : .resizeAspect
+        guard square, let thumbnail, thumbnail.width != thumbnail.height, let request = current else { return }
+        cropTask = Task(priority: .utility) { [weak self] in
+            guard let crop = await FaceFocus.shared.square(thumbnail),
+                  let self, self.square, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
+            photo.contents = crop
+        }
     }
 
     func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, measured: @escaping (URL, CGFloat) -> Void) {
         _ = view
         clear()
-        crop(square)
+        self.square = square
         surface.setAccessibilityLabel(url.lastPathComponent)
         surface.toolTip = url.lastPathComponent
         let request = ImageRequest(url)
         current = request
         if let thumbnail {
             self.thumbnail = thumbnail
-            photo.contents = thumbnail
+            crop(square)
             return
         }
         ThumbnailQueue.shared.enqueue(request) { [weak self] image in
             guard let self, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
             self.thumbnail = image
-            photo.contents = image
+            crop(self.square)
             if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
         }
     }
 
     func clear() {
+        cropTask?.cancel()
+        cropTask = nil
         if let current { ThumbnailQueue.shared.cancel(current) }
         current = nil
         thumbnail = nil
