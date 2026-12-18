@@ -1,6 +1,19 @@
 import SwiftUI
+import GalleryCore
 import Testing
 @testable import Imaglo
+
+@MainActor
+@Test(arguments: [true, false])
+func controlsLeaveRoomForNavigationAtMinimumWindowWidth(byChat: Bool) {
+    _ = NSApplication.shared
+    for size in TileSize.allCases {
+        let compact = NSHostingView(rootView: ViewControls(size: .constant(size), square: .constant(false),
+                                                           byChat: byChat, compact: true))
+        let width = compact.fittingSize.width
+        #expect(width > 0 && width <= 160)
+    }
+}
 
 @MainActor
 @Test(arguments: [240, 480])

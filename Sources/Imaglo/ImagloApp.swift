@@ -88,7 +88,7 @@ struct Gallery: View {
 
     var body: some View {
         GeometryReader { geometry in
-            browser
+            browser(width: geometry.size.width)
                 .copyFeedback(transfer)
                 .sheet(item: $preview) { target in
                     ImagePreview(url: target.url, actions: shuffle == nil ? actions : shuffleActions)
@@ -157,15 +157,38 @@ struct Gallery: View {
         }.pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 
-    private var browser: some View {
-        VStack(spacing: 8) {
+    @ViewBuilder private var locations: some View {
+        let hasChats = section == .folder && library.supportsChats(in: folder)
+        ViewThatFits(in: .horizontal) {
             HStack {
+                locationPicker.pickerStyle(.segmented)
+                if hasChats { chatPicker }
+            }.fixedSize()
+            HStack {
+                locationPicker.pickerStyle(.menu)
+                if hasChats { chatPicker }
+            }.fixedSize()
+            HStack(spacing: 6) {
+                Menu("場所", systemImage: section.symbol) {
+                    locationPicker.pickerStyle(.inline)
+                }
+                .labelStyle(.iconOnly).fixedSize().help("場所")
+                if hasChats {
+                    Toggle("チャット別", systemImage: "rectangle.stack", isOn: $byChat)
+                        .labelStyle(.iconOnly).toggleStyle(.button).help("チャット別")
+                }
+            }.controlSize(.small)
+        }
+    }
+
+    private func browser(width: CGFloat) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
                 if shuffle != nil {
                     Button("元の並びに戻る", systemImage: "arrow.uturn.backward") { endShuffle() }
-                        .buttonStyle(.borderless)
-                    Spacer()
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("元の並びに戻る")
                     Button("もう一度", systemImage: "shuffle", action: draw)
-                        .buttonStyle(.borderless).disabled(candidates.count < 2)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("もう一度").disabled(candidates.count < 2)
                 } else if searchPresented {
                     TextField("ファイル名を検索", text: $searchText)
                         .textFieldStyle(.roundedBorder).focused($searching)
@@ -174,13 +197,13 @@ struct Gallery: View {
                     Button("閉じる", systemImage: "xmark.circle.fill", action: closeSearch)
                         .labelStyle(.iconOnly).buttonStyle(.plain).help("検索を終了")
                 } else {
-                    ViewThatFits(in: .horizontal) {
-                        locationPicker.pickerStyle(.segmented).fixedSize()
-                        locationPicker.pickerStyle(.menu).frame(maxWidth: .infinity)
-                    }
-                    if section == .folder && library.supportsChats(in: folder) { chatPicker }
+                    locations
                 }
-            }.padding(.horizontal, 12).padding(.top, 8)
+                if !searchPresented { Spacer(minLength: 0) }
+                ViewControls(size: $size, square: $square, byChat: byChat, compact: width < 560)
+                    .layoutPriority(1)
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
             Group {
                 if completed != revision {
                     ProgressView()
@@ -236,20 +259,6 @@ struct Gallery: View {
                 Button("シャッフル", systemImage: "shuffle", action: draw)
                     .disabled(byChat || searchPresented || section == .hidden || candidates.count < 2)
             }.help("並び順: " + book.sort.rawValue).disabled(shuffle != nil || completed != revision || error != nil)
-            Picker("サイズ", selection: $size) {
-                ForEach(TileSize.allCases, id: \.self) { value in
-                    Text("\(value.rawValue) pt").tag(value)
-                }
-            }.fixedSize()
-            if byChat {
-                Toggle("正方形", systemImage: "square", isOn: $square)
-                    .help("正方形に切り抜く")
-            } else {
-                Picker("並べ方", selection: $square) {
-                    Image(systemName: "rectangle.grid.2x2").tag(false).help("段組み").accessibilityLabel("段組み")
-                    Image(systemName: "square.grid.2x2").tag(true).help("正方形グリッド").accessibilityLabel("正方形グリッド")
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-            }
             Button("再読み込み", systemImage: "arrow.clockwise") { revision = UUID() }
                 .keyboardShortcut("r").disabled(section == .folder && folder == nil)
         }
