@@ -58,6 +58,32 @@ final class MoviePlayback {
     }
 }
 
+// Refer to AVPlayerView directly so the release executable links AVKit.
+// The SwiftUI VideoPlayer overlay alone can abort during view creation.
+private struct MoviePlayerView: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.videoGravity = .resizeAspect
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: AVPlayerView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player = nil
+    }
+}
+
 struct MoviePreview: View {
     let url: URL
     @State private var playback = MoviePlayback()
@@ -67,7 +93,7 @@ struct MoviePreview: View {
             if playback.failed {
                 ContentUnavailableView("動画を再生できませんでした", systemImage: "film")
             } else {
-                VideoPlayer(player: playback.player)
+                MoviePlayerView(player: playback.player)
                     .accessibilityLabel(url.lastPathComponent)
             }
         }

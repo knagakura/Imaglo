@@ -1,6 +1,8 @@
 import AppKit
 import AVFoundation
+import AVKit
 import ImageIO
+import SwiftUI
 import Testing
 @testable import Imaglo
 
@@ -85,17 +87,70 @@ private func makeVideo(_ url: URL) async throws {
     try #require(writer.startWriting())
     writer.startSession(atSourceTime: .zero)
     let pool = try #require(adaptor.pixelBufferPool)
-    var pixels: CVPixelBuffer?
-    try #require(CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixels) == kCVReturnSuccess)
-    let buffer = try #require(pixels)
-    CVPixelBufferLockBaseAddress(buffer, [])
-    memset(CVPixelBufferGetBaseAddress(buffer), 255, CVPixelBufferGetBytesPerRow(buffer) * 48)
-    CVPixelBufferUnlockBaseAddress(buffer, [])
-    try #require(adaptor.append(buffer, withPresentationTime: .zero))
+    let deadline = ContinuousClock.now + .seconds(4)
+    for index in 0..<4 {
+        while !input.isReadyForMoreMediaData && writer.status == .writing && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(input.isReadyForMoreMediaData)
+        var pixels: CVPixelBuffer?
+        try #require(CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixels) == kCVReturnSuccess)
+        let buffer = try #require(pixels)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        memset(CVPixelBufferGetBaseAddress(buffer), Int32(255 - index * 60), CVPixelBufferGetBytesPerRow(buffer) * 48)
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        try #require(adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(index), timescale: 8)))
+    }
     writer.endSession(atSourceTime: CMTime(value: 1, timescale: 2))
     input.markAsFinished()
     await writer.finishWriting()
     try #require(writer.status == .completed)
+}
+
+@MainActor
+@Test func moviePreviewHostsNativePlayerAndAdvancesVideoOffscreen() async throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await makeVideo(url)
+    let frame = NSRect(x: 0, y: 0, width: 480, height: 640)
+    let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+    defer { window.contentView = nil }
+    let host = NSHostingView(rootView: AnyView(ImagePreview(url: url, actions: ImageActions())))
+    host.frame = frame
+    window.contentView = host
+
+    func findPlayer(_ view: NSView) -> AVPlayerView? {
+        if let player = view as? AVPlayerView { return player }
+        for child in view.subviews {
+            if let player = findPlayer(child) { return player }
+        }
+        return nil
+    }
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+        host.layoutSubtreeIfNeeded()
+        if let view = findPlayer(host), view.isReadyForDisplay,
+           let time = view.player?.currentTime().seconds, time > 0.12 { break }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(!window.isVisible)
+    let view = try #require(findPlayer(host))
+    let player = try #require(view.player)
+    #expect(view.bounds.size == frame.size)
+    #expect(view.isReadyForDisplay)
+    #expect(player.timeControlStatus == .playing)
+    #expect(player.currentTime().seconds > 0)
+
+    host.rootView = AnyView(EmptyView())
+    let closing = ContinuousClock.now + .seconds(2)
+    while (view.player != nil || player.currentItem != nil) && ContinuousClock.now < closing {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(view.player == nil)
+    #expect(player.rate == 0)
+    #expect(player.currentItem == nil)
 }
 
 @MainActor
