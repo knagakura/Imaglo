@@ -179,17 +179,25 @@ private struct OrderedGrid: View {
             if let order {
                 CollectionGrid(files: order, size: size, square: square,
                                horizontal: horizontal, position: position) { next in
+                    self.order = next
                     guard !saving else { return }
                     saving = true
-                    self.order = next
                     Task {
-                        do {
-                            try await OrderStore.shared.save(next, scope: scope)
-                        } catch {
-                            self.order = order
-                            failure = error.localizedDescription
+                        var persisted = order
+                        defer { saving = false }
+                        // Coalesce rapid drops without letting an older write undo a newer one.
+                        while let latest = self.order, latest != persisted {
+                            do {
+                                try await OrderStore.shared.save(latest, scope: scope)
+                                persisted = latest
+                            } catch {
+                                if self.order == latest {
+                                    self.order = persisted
+                                    failure = error.localizedDescription
+                                    return
+                                }
+                            }
                         }
-                        saving = false
                     }
                 }
             } else {
