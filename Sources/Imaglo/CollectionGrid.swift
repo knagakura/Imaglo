@@ -36,6 +36,10 @@ struct CollectionGrid: NSViewRepresentable {
     func makeCoordinator() -> Source { Source(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
+        makeScrollView(source: context.coordinator)
+    }
+
+    func makeScrollView(source: Source) -> NSScrollView {
         let scroll = RestoringScrollView()
         scroll.hasVerticalScroller = !horizontal
         scroll.hasHorizontalScroller = horizontal
@@ -49,8 +53,8 @@ struct CollectionGrid: NSViewRepresentable {
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask(.move, forLocal: true)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)
-        grid.dataSource = context.coordinator
-        grid.delegate = context.coordinator
+        grid.dataSource = source
+        grid.delegate = source
         scroll.documentView = grid
         return scroll
     }
@@ -65,24 +69,16 @@ struct CollectionGrid: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let grid = scroll.documentView as? NSCollectionView,
-              let layout = grid.collectionViewLayout else { return }
-        let previous = context.coordinator.model
-        context.coordinator.model = self
+        context.coordinator.update(self, in: scroll)
+    }
+
+    private func updateLayout(from previous: CollectionGrid, in grid: NSCollectionView) {
         if previous.square != square && !horizontal {
             grid.collectionViewLayout = makeLayout()
         }
-        if previous.files != files {
+        if previous.size != size {
             grid.collectionViewLayout?.invalidateLayout()
-            let selected = Set(grid.selectionIndexPaths.compactMap {
-                previous.files.indices.contains($0.item) ? previous.files[$0.item] : nil
-            })
-            grid.reloadData()
-            grid.selectionIndexPaths = Set(files.indices.compactMap {
-                selected.contains(files[$0]) ? IndexPath(item: $0, section: 0) : nil
-            })
         }
-        if previous.size != size { layout.invalidateLayout() }
         if previous.square != square {
             for case let tile as Tile in grid.visibleItems() { tile.crop(square) }
         }
@@ -91,6 +87,42 @@ struct CollectionGrid: NSViewRepresentable {
     @MainActor final class Source: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
         var model: CollectionGrid
         init(_ model: CollectionGrid) { self.model = model }
+
+        func update(_ next: CollectionGrid, in scroll: NSScrollView) {
+            guard let grid = scroll.documentView as? NSCollectionView else { return }
+            let previous = model
+            if previous.files == next.files {
+                model = next
+            } else {
+                let selected = Set(grid.selectionIndexPaths.compactMap {
+                    previous.files.indices.contains($0.item) ? previous.files[$0.item] : nil
+                })
+                model = next
+                // Keep AppKit's slots in place. Moving items in a batch can evict even
+                // untouched cells. Transfer the decoded images before rebinding any slot.
+                if previous.files.count == next.files.count {
+                    let visible = grid.visibleItems().compactMap { $0 as? Tile }
+                    var decoded: [URL: CGImage] = [:]
+                    for tile in visible {
+                        if let url = tile.url, let image = tile.thumbnail { decoded[url] = image }
+                    }
+                    for tile in visible {
+                        guard let path = grid.indexPath(for: tile) else { continue }
+                        let url = next.files[path.item]
+                        if tile.url != url { bind(tile, url: url, in: grid, thumbnail: decoded[url]) }
+                    }
+                    if grid.collectionViewLayout is MasonryLayout {
+                        grid.collectionViewLayout?.invalidateLayout()
+                    }
+                } else {
+                    grid.reloadData()
+                }
+                grid.selectionIndexPaths = Set(next.files.indices.compactMap {
+                    selected.contains(next.files[$0]) ? IndexPath(item: $0, section: 0) : nil
+                })
+            }
+            next.updateLayout(from: previous, in: grid)
+        }
 
         var ratios = [URL: CGFloat]()
         private var pendingLayout: Task<Void, Never>?
@@ -162,10 +194,14 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
             let tile = grid.makeItem(withIdentifier: Tile.key, for: indexPath) as! Tile
-            tile.show(model.files[indexPath.item], square: model.square) { [weak self, weak grid] url, ratio in
+            bind(tile, url: model.files[indexPath.item], in: grid)
+            return tile
+        }
+
+        private func bind(_ tile: Tile, url: URL, in grid: NSCollectionView, thumbnail: CGImage? = nil) {
+            tile.show(url, square: model.square, thumbnail: thumbnail) { [weak self, weak grid] url, ratio in
                 if let grid { self?.measure(url, ratio: ratio, grid: grid) }
             }
-            return tile
         }
 
         func collectionView(_ grid: NSCollectionView, didEndDisplaying item: NSCollectionViewItem,
@@ -245,7 +281,9 @@ private final class GridLayout: NSCollectionViewFlowLayout {
     }
 }
 
-private final class Tile: NSCollectionViewItem {
+final class Tile: NSCollectionViewItem {
+    var url: URL? { current?.url }
+    private(set) var thumbnail: CGImage?
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
     private let surface = NSView()
@@ -280,7 +318,7 @@ private final class Tile: NSCollectionViewItem {
         photo.contentsGravity = square ? .resizeAspectFill : .resizeAspect
     }
 
-    func show(_ url: URL, square: Bool, measured: @escaping (URL, CGFloat) -> Void) {
+    func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, measured: @escaping (URL, CGFloat) -> Void) {
         _ = view
         clear()
         crop(square)
@@ -288,8 +326,14 @@ private final class Tile: NSCollectionViewItem {
         surface.toolTip = url.lastPathComponent
         let request = ImageRequest(url)
         current = request
+        if let thumbnail {
+            self.thumbnail = thumbnail
+            photo.contents = thumbnail
+            return
+        }
         ThumbnailQueue.shared.enqueue(request) { [weak self] image in
             guard let self, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
+            self.thumbnail = image
             photo.contents = image
             if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
         }
@@ -298,6 +342,7 @@ private final class Tile: NSCollectionViewItem {
     func clear() {
         if let current { ThumbnailQueue.shared.cancel(current) }
         current = nil
+        thumbnail = nil
         photo.contents = nil
     }
 
