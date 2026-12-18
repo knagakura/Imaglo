@@ -86,7 +86,7 @@ To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in
 
 ## Gallery views
 
-**Masonry** keeps each image’s aspect ratio. **Square grid** gives every image the same space. Choose from five thumbnail sizes in either layout. Imaglo remembers your layout and size between launches.
+**Masonry** keeps each image’s aspect ratio. **Square grid** gives every image the same space. Choose a thumbnail size from **1–5** in either layout. In narrow windows the size control becomes a menu. Imaglo remembers your layout and size between launches.
 
 Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
 
@@ -102,18 +102,31 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 
 </details>
 
+## Organize without moving files
+
+Right-click an image or a selection to add a star, mark it as uploaded, or hide it. **Favorites** (`お気に入り`), **Uploaded** (`アップロード済み`), and **Hidden** (`非表示`) work across folders. The upload mark is a personal checklist: it never sends a file anywhere. To bring a hidden image back, right-click it in Hidden and choose **再表示する**. Its star and place in the original order are preserved.
+
+Use the **sort menu** to switch between manual order, newest first, and natural filename order. Looking at another sort leaves your manual arrangement intact. Dragging in that view makes the new sequence your manual order. Undo restores the previous order and sort.
+
+**Shuffle** (`シャッフル`) draws a temporary sequence. Draw again, go back to your previous view, or right-click a discovery and choose **元の一覧で表示** to select it in the original gallery. Search and shuffle results support dragging files out, but not reordering them.
+
 ## Controls
 
 | Action | Mouse or keyboard |
 | :--- | :--- |
 | Open a folder | <kbd>⌘O</kbd> |
 | Refresh the current folder | <kbd>⌘R</kbd> |
+| Find images by filename | <kbd>⌘F</kbd> |
 | Select multiple images | Hold <kbd>⌘</kbd> and click each image |
+| Toggle favorites for the selection | <kbd>F</kbd> |
+| Copy one full-resolution image or several files | <kbd>⌘C</kbd> |
+| Reveal the selection in Finder | Right-click → **Finderに表示** |
 | Preview the uncropped image | Double-click it or select it and press <kbd>Space</kbd> |
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
 | Scroll in By Chat | Swipe across an unselected image to scroll the row, or vertically to browse chats |
 | Drag an image in By Chat | Select it first or hold briefly before dragging |
 | Insert before or after an image | Drag onto its left or right half |
+| Undo or redo a reorder | <kbd>⌘Z</kbd> or <kbd>⇧⌘Z</kbd> |
 | Send the original file to another app | Drag the thumbnail out of the gallery |
 
 ## Architecture
@@ -124,6 +137,8 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 flowchart TD
     files["Image folders"] --> library["Library"]
     plists["Local .plist files"] <--> orders["OrderStore"]
+    marks["Marks.plist"] <--> catalog["MarkStore"]
+    catalog <-->|Stars, upload marks, visibility| gallery
     library -->|Folder snapshot| gallery["Gallery and OrderedGrid · SwiftUI"]
     orders <-->|Restore and save| gallery
     gallery <-->|Display and reorder| grid["CollectionGrid · AppKit"]
@@ -140,12 +155,14 @@ flowchart TD
 | :--- | :--- |
 | Original images | In their existing folders. Reordering never writes to them. |
 | Manual order | One `.plist` per reordered folder or chat row. Each contains an ordered list of full file paths. |
+| Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
 | Startup folder, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
+| Undo history, searches and shuffles | In memory, scoped to the current window. |
 
 Order files live in `~/Library/Application Support/Imaglo/Orders/`. The preview build uses `~/Library/Application Support/Imaglo Preview/Orders/` instead.
 
-**Why paths matter:** If you rename a file in a manually arranged folder, Imaglo treats its new path as a new arrival on refresh. It appears ahead of the saved sequence. The other images keep their relative order.
+**Why paths matter:** A renamed image appears ahead of the saved sequence on refresh because ordering uses paths. Marks can follow a move or rename when macOS resolves the file bookmark. Unavailable files are left out of the gallery without deleting their marks.
 
 ## Development
 
