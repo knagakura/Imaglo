@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#controls">Controls</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
   <a href="#development">Development</a>
 </p>
 
@@ -112,6 +113,37 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 | Close the preview, then clear the selection | <kbd>Esc</kbd> once to close, again to deselect |
 | Insert before or after an image | Drag onto its left or right half |
 | Send the original file to another app | Drag the thumbnail out of the gallery |
+
+## Architecture
+
+**The folder is the catalog.** Imaglo has no database to import into or keep in sync. On open or refresh, it scans the folder and merges the current file list with your saved order.
+
+```mermaid
+flowchart TD
+    files["Image folders"] --> library["Library"]
+    plists["Local .plist files"] <--> orders["OrderStore"]
+    library -->|Folder snapshot| gallery["Gallery and OrderedGrid · SwiftUI"]
+    orders <-->|Restore and save| gallery
+    gallery <-->|Display and reorder| grid["CollectionGrid · AppKit"]
+    gallery -->|Open original| preview["ImagePreview · Image I/O"]
+    grid -->|Request thumbnails| thumbnails["Quick Look"]
+    thumbnails -->|Square view| focus["FaceFocus · Vision"]
+```
+
+[**GalleryCore**](Sources/GalleryCore) handles folder scans, layout calculations, crop geometry, and [manual ordering](Sources/GalleryCore/ManualOrder.swift). [**Imaglo**](Sources/Imaglo) connects that logic to SwiftUI and AppKit. The grid requests thumbnails on demand, while the preview reads the original file independently.
+
+### What gets saved
+
+| Data | Where it lives |
+| :--- | :--- |
+| Original images | In their existing folders. Reordering never writes to them. |
+| Manual order | One `.plist` per reordered folder or chat row. Each contains an ordered list of full file paths. |
+| Startup folder, thumbnail size, square mode | macOS preferences via `@AppStorage`. |
+| Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
+
+Order files live in `~/Library/Application Support/Imaglo/Orders/`. The preview build uses `~/Library/Application Support/Imaglo Preview/Orders/` instead.
+
+**Why paths matter:** If you rename a file in a manually arranged folder, Imaglo treats its new path as a new arrival on refresh. It appears ahead of the saved sequence. The other images keep their relative order.
 
 ## Development
 
