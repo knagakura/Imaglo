@@ -15,6 +15,7 @@ final class Tile: NSCollectionViewItem {
     private var square = false
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
+    private var thumbnails = ThumbnailQueue.shared
     private let surface = NSView()
     override var isSelected: Bool {
         didSet {
@@ -24,6 +25,15 @@ final class Tile: NSCollectionViewItem {
     }
     private let photo = CALayer()
     private var badges: [CALayer] = []
+
+    convenience init(thumbnails: ThumbnailQueue) {
+        self.init(nibName: nil, bundle: nil)
+        self.thumbnails = thumbnails
+    }
+
+    private func accepts(_ request: ImageRequest) -> Bool {
+        current?.accepts(request, cancelled: Task.isCancelled) == true
+    }
 
     func setFlags(_ flags: ImageFlags) {
         self.flags = flags
@@ -71,7 +81,7 @@ final class Tile: NSCollectionViewItem {
               !FolderMedia.gifs.includes(request.url) else { return }
         cropTask = Task(priority: .utility) { [weak self] in
             guard let crop = await FaceFocus.shared.square(thumbnail),
-                  let self, self.square, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
+                  let self, self.square, accepts(request) else { return }
             photo.contents = crop
         }
     }
@@ -110,7 +120,7 @@ final class Tile: NSCollectionViewItem {
                 return window.occlusionState.contains(.visible) && !surface.visibleRect.isEmpty &&
                     !surface.isHiddenOrHasHiddenAncestor
             }) { frame in
-                guard let self, self.current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
+                guard let self, self.accepts(request) else { return }
                 self.photo.contents = frame
             }
         }
@@ -125,51 +135,53 @@ final class Tile: NSCollectionViewItem {
         isVideo = FolderMedia.videos.includes(url)
         surface.setAccessibilityLabel(url.lastPathComponent)
         surface.toolTip = url.lastPathComponent
-        let request = ImageRequest(url)
-        current = request
-        if let thumbnail {
-            self.thumbnail = thumbnail
-            crop(square)
-            setAnimation(animate)
-            return
-        }
-        loadThumbnail(request, measured: measured)
+        beginRequest(url, retained: thumbnail, measured: measured)
     }
 
     func refresh(measured: @escaping (URL, CGFloat) -> Void) {
-        guard let current else { return }
-        detachMovie()?.stop()
-        ThumbnailQueue.shared.cancel(current)
-        cropTask?.cancel()
-        animation?.cancel()
-        // The layer keeps the old pixels until the replacement is ready. Don't
-        // transfer stale pixels to a different tile if the order changes meanwhile.
-        thumbnail = nil
-        let request = ImageRequest(current.url)
-        self.current = request
-        loadThumbnail(request, measured: measured)
+        guard let url else { return }
+        // Keep the old layer visible, but don't offer stale pixels to a reordered slot.
+        endRequest()
+        beginRequest(url, retained: nil, measured: measured)
     }
 
-    private func loadThumbnail(_ request: ImageRequest, measured: @escaping (URL, CGFloat) -> Void) {
-        ThumbnailQueue.shared.enqueue(request) { [weak self] image in
-            guard let self, current?.accepts(request, cancelled: Task.isCancelled) == true else { return }
-            self.thumbnail = image
-            crop(self.square)
-            setAnimation(self.animate)
-            if let image { measured(request.url, CGFloat(image.height) / CGFloat(image.width)) }
+    private func beginRequest(_ url: URL, retained: CGImage?, measured: @escaping (URL, CGFloat) -> Void) {
+        let request = ImageRequest(url)
+        current = request
+        if let retained {
+            display(retained)
+            return
         }
+        thumbnails.enqueue(request) { [weak self] image in
+            guard let self, accepts(request) else { return }
+            display(image)
+            if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
+        }
+    }
+
+    private func display(_ image: CGImage?) {
+        thumbnail = image
+        crop(square)
+        setAnimation(animate)
+    }
+
+    private func endRequest() {
+        guard let request = current else { return }
+        current = nil
+        thumbnails.cancel(request)
+        cropTask?.cancel()
+        cropTask = nil
+        animation?.cancel()
+        animation = nil
+        detachMovie()?.stop()
+        thumbnail = nil
     }
 
     func clear() {
         isVideo = false
-        detachMovie()?.stop()
-        setAnimation(false)
+        animate = false
+        endRequest()
         setFlags([])
-        cropTask?.cancel()
-        cropTask = nil
-        if let current { ThumbnailQueue.shared.cancel(current) }
-        current = nil
-        thumbnail = nil
         photo.contents = nil
     }
 
@@ -178,5 +190,8 @@ final class Tile: NSCollectionViewItem {
         clear()
     }
 
-    deinit { animation?.cancel() }
+    deinit {
+        animation?.cancel()
+        cropTask?.cancel()
+    }
 }

@@ -54,6 +54,7 @@ struct CollectionGrid: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Source) {
+        coordinator.cancelPendingLayout()
         if (scroll as? RestoringScrollView)?.restore == nil {
             coordinator.model.position.point = scroll.contentView.bounds.origin
         }
@@ -138,13 +139,19 @@ struct CollectionGrid: NSViewRepresentable {
         var ratios = [URL: CGFloat]()
         private var pendingLayout: Task<Void, Never>?
 
+        func cancelPendingLayout() {
+            pendingLayout?.cancel()
+            pendingLayout = nil
+        }
+
         private func measure(_ url: URL, ratio: CGFloat, grid: NSCollectionView) {
             guard ratios[url] != ratio else { return }
             ratios[url] = ratio
             guard !model.square, pendingLayout == nil else { return }
             pendingLayout = Task { [weak self, weak grid] in
-                try? await Task.sleep(for: .milliseconds(50))
-                guard let self else { return }
+                do { try await Task.sleep(for: .milliseconds(50)) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
                 pendingLayout = nil
                 guard !model.square else { return }
                 grid?.collectionViewLayout?.invalidateLayout()

@@ -153,19 +153,23 @@ Refreshing keeps the gallery in view. Pull down at the top until the arrow chang
 
 ```mermaid
 flowchart TD
-    files["Image folders"] --> library["Library"]
-    plists["Local .plist files"] <--> orders["OrderStore"]
-    marks["Marks.plist"] <--> catalog["MarkStore"]
-    catalog <-->|Stars, upload marks, visibility| gallery
-    library -->|Folder snapshot| gallery["Gallery and OrderedGrid · SwiftUI"]
+    files["Media folders"] --> library["Library"]
+    library -->|Files and rows| session["GallerySession · per window"]
+    marks["Marks.plist"] <--> catalog["MarkStore and GalleryCatalog"]
+    catalog <-->|Stars, upload marks, visibility| session
+    session --> gallery["Gallery and OrderedGrid · SwiftUI"]
+    plists["Order files"] <--> orders["OrderStore and OrderBook"]
     orders <-->|Restore and save| gallery
     gallery <-->|Display and reorder| grid["CollectionGrid · AppKit"]
     gallery -->|Open original| preview["ImagePreview · Image I/O and AVKit"]
-    grid -->|Request thumbnails| thumbnails["Quick Look · Image I/O · AVFoundation"]
-    thumbnails -->|Square view| focus["FaceFocus · Vision"]
+    grid --> tile["Tile"]
+    tile --> thumbnails["ThumbnailQueue · Quick Look, Image I/O, AVFoundation"]
+    tile -->|Square view| focus["FaceFocus · Vision"]
 ```
 
-[**GalleryCore**](Sources/GalleryCore) handles folder scans, layout calculations, crop geometry, and [manual ordering](Sources/GalleryCore/ManualOrder.swift). [**Imaglo**](Sources/Imaglo) connects that logic to SwiftUI and AppKit. The grid requests thumbnails on demand, while the preview reads the original file independently.
+[**GalleryCore**](Sources/GalleryCore) handles folder scans, layout calculations, crop geometry, and [manual ordering](Sources/GalleryCore/ManualOrder.swift). Each window has its own [**GallerySession**](Sources/Imaglo/GallerySession.swift) for navigation, search, shuffle, and scroll positions. A refresh keeps the old gallery visible until the current scan can replace the file list and grouped rows together.
+
+[**CollectionGrid**](Sources/Imaglo/CollectionGrid.swift) connects SwiftUI to AppKit. [Input](Sources/Imaglo/GalleryCollectionView.swift) and [layout](Sources/Imaglo/GridLayout.swift) are separate from [tile rendering](Sources/Imaglo/Tile.swift). The shared [thumbnail queue](Sources/Imaglo/ThumbnailQueue.swift) runs up to four reads at once, never two for the same URL. Reusing a tile cancels its request, so a late result cannot overwrite the next image. The preview reads the original file independently.
 
 ### What gets saved
 
