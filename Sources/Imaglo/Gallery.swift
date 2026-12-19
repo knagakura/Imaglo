@@ -255,6 +255,7 @@ private struct GalleryBrowser: View {
         switch id {
         case .chat(let url):
             ChatRowTitle(title: url == session.folder ? "直下の画像" : url.lastPathComponent)
+                .buttonStyle(.plain)
         case .day(let day):
             Group {
                 if let day {
@@ -289,11 +290,35 @@ extension GalleryRowID {
 struct ChatRowTitle: View {
     let title: String
 
-    var body: some View {
+    var chatURL: URL? {
+        guard let id = UUID(uuidString: title) else { return nil }
+        return URL(string: "codex://threads/" + id.uuidString.lowercased())
+    }
+
+    private var label: some View {
         Text(verbatim: title)
             .font(.system(size: 12, weight: .medium, design: .monospaced))
             .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help(title)
+    }
+
+    var body: some View {
+        Group {
+            if let chatURL {
+                Link(destination: chatURL) {
+                    HStack(spacing: 4) {
+                        label
+                        Image(systemName: "arrow.up.right").font(.caption).accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Color.accentColor)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Codexでチャットを開く: \(title)")
+                .help("Codexでチャットを開く\n\(title)")
+            } else {
+                label.help(title)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
     }
 }

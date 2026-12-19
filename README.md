@@ -96,7 +96,7 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 
 Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gives each local calendar day a horizontal row, newest first. Imaglo uses the file's creation date, falling back to its modification date. Each folder remembers its view while the window is open. Downloads starts in By Date and remembers your choice between launches.
 
-**Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. By Date brings images from the same day together across conversations.
+**Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. Click a linked thread ID to open that conversation in Codex. Images at the root and folders without a UUID have plain headings. By Date brings images from the same day together across conversations.
 
 In both row views, images share a height and keep their natural proportions unless square cropping is on. Each row keeps its own order, independent of the combined gallery.
 
