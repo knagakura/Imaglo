@@ -132,8 +132,8 @@ private func findPlayer(_ view: NSView) -> AVPlayerView? {
     let deadline = ContinuousClock.now + .seconds(5)
     while ContinuousClock.now < deadline {
         host.layoutSubtreeIfNeeded()
-        if let view = findPlayer(host), view.isReadyForDisplay,
-           let time = view.player?.currentTime().seconds, time > 0.12 { break }
+        if let view = findPlayer(host), view.isReadyForDisplay, let player = view.player,
+           player.timeControlStatus == .playing, player.currentTime().seconds > 0.12 { break }
         try await Task.sleep(for: .milliseconds(20))
     }
     #expect(!window.isVisible)
