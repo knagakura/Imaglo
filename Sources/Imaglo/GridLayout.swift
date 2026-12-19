@@ -8,14 +8,14 @@ extension CollectionGrid {
         if !horizontal && !square { return MasonryLayout() }
         let layout = GridLayout()
         layout.scrollDirection = horizontal ? .horizontal : .vertical
-        if horizontal { layout.minimumInteritemSpacing = rowSpacing }
+        if horizontal { layout.setRowSpacing(rowSpacing) }
         return layout
     }
 
     func updateLayout(from previous: CollectionGrid, in grid: NSCollectionView) {
         if previous.square != square {
             if horizontal {
-                (grid.collectionViewLayout as? GridLayout)?.minimumInteritemSpacing = rowSpacing
+                (grid.collectionViewLayout as? GridLayout)?.setRowSpacing(rowSpacing)
                 grid.collectionViewLayout?.invalidateLayout()
             } else {
                 grid.collectionViewLayout = makeLayout()
@@ -24,6 +24,44 @@ extension CollectionGrid {
         } else if previous.size != size {
             grid.collectionViewLayout?.invalidateLayout()
         }
+    }
+
+    // Choose the anchor when applying the batch, not when a thumbnail arrived:
+    // the user may still be scrolling while more measurements come in.
+    func applyMeasurements(in grid: NSCollectionView) -> CGFloat {
+        guard let layout = grid.collectionViewLayout else { return 0 }
+        guard horizontal, let scroll = grid.enclosingScrollView else {
+            layout.invalidateLayout()
+            return 0
+        }
+        let clip = scroll.contentView
+        let bounds = clip.bounds
+        func distance(_ frame: NSRect) -> CGFloat {
+            max(0, frame.minX - bounds.midX, bounds.midX - frame.maxX)
+        }
+        guard bounds.minX > 0,
+              let anchor = layout.layoutAttributesForElements(in: bounds).min(by: {
+                  distance($0.frame) < distance($1.frame)
+              }), let path = anchor.indexPath else {
+            layout.invalidateLayout()
+            return 0
+        }
+        let offset = anchor.frame.midX - bounds.minX
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        layout.invalidateLayout()
+        grid.layoutSubtreeIfNeeded()
+        if let frame = layout.layoutAttributesForItem(at: path)?.frame {
+            var target = clip.bounds
+            target.origin.x = frame.midX - offset
+            let origin = clip.constrainBoundsRect(target).origin
+            if origin != clip.bounds.origin {
+                clip.scroll(to: origin)
+                scroll.reflectScrolledClipView(clip)
+            }
+        }
+        return clip.bounds.minX - bounds.minX
     }
 }
 
@@ -128,6 +166,12 @@ final class MasonryLayout: NSCollectionViewLayout {
 }
 
 private final class GridLayout: NSCollectionViewFlowLayout {
+    func setRowSpacing(_ gap: CGFloat) {
+        // AppKit switches spacing metrics when a uniform row acquires mixed widths.
+        minimumLineSpacing = gap
+        minimumInteritemSpacing = gap
+    }
+
     override func shouldInvalidateLayout(forBoundsChange bounds: NSRect) -> Bool {
         scrollDirection == .horizontal ? bounds.height != collectionView?.bounds.height
             : bounds.width != collectionView?.bounds.width

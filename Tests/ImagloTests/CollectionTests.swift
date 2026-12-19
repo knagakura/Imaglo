@@ -143,6 +143,121 @@ private final class Items: NSObject, NSCollectionViewDataSource {
 }
 
 @MainActor
+@Test(arguments: [CGFloat(2), CGFloat(0.5)])
+func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) async throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = (0..<24).map { root.appendingPathComponent("\($0).gif", isDirectory: false) }
+    let image = try #require(CGContext(data: nil, width: 64, height: Int(64 * ratio), bitsPerComponent: 8,
+        bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+    let out = try #require(CGImageDestinationCreateWithURL(files[8] as CFURL, "com.compuserve.gif" as CFString, 1, nil))
+    CGImageDestinationAddImage(out, image, nil)
+    try #require(CGImageDestinationFinalize(out))
+
+    let model = CollectionGrid(files: files, size: .medium, square: false, horizontal: true,
+                               allowsPlayback: false, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 184),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = scroll
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source); window.contentView = nil }
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let layout = try #require(grid.collectionViewLayout)
+    let changed = IndexPath(item: 8, section: 0)
+    let center = IndexPath(item: 10, section: 0)
+    func move(to x: CGFloat) {
+        scroll.contentView.scroll(to: NSPoint(x: x, y: 0))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        grid.layoutSubtreeIfNeeded()
+    }
+    func screenX() throws -> CGFloat {
+        let tile = try #require(grid.item(at: center) as? Tile)
+        #expect(tile.url == files[10])
+        return tile.view.convert(tile.view.bounds, to: scroll).midX
+    }
+    let start = try #require(layout.layoutAttributesForItem(at: changed)).frame.minX
+    #expect(abs(start - CGFloat(8 * (168 + 8))) <= 0.5)
+    move(to: start + 440)
+    move(to: start + 80)
+    #expect(layout.layoutAttributesForItem(at: changed)?.frame.width == 168)
+    let before = try screenX()
+    move(to: start + 64)
+    let moved = try screenX()
+    #expect(moved == before + 16)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while layout.layoutAttributesForItem(at: changed)?.frame.width == 168 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+        grid.layoutSubtreeIfNeeded()
+    }
+    #expect(layout.layoutAttributesForItem(at: changed)?.frame.width == 168 / ratio)
+    let after = try screenX()
+    #expect(abs(after - (before + 16)) <= 0.5)
+    #expect(!window.isVisible)
+}
+
+@MainActor
+@Test func rowWidthBatchesPreserveMotionInBothDirectionsAndRespectTheEdges() throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let files = (0..<80).map { root.appendingPathComponent("\($0).gif", isDirectory: false) }
+    let model = CollectionGrid(files: files, size: .medium, square: false, horizontal: true, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 184),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = scroll
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source); window.contentView = nil }
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    let layout = try #require(grid.collectionViewLayout)
+    let clip = scroll.contentView
+    func move(to x: CGFloat) {
+        clip.scroll(to: NSPoint(x: x, y: 0))
+        scroll.reflectScrolledClipView(clip)
+        grid.layoutSubtreeIfNeeded()
+    }
+    func applyBatch(_ ratio: CGFloat) {
+        source.ratios[files[12]] = ratio
+        source.ratios[files[13]] = ratio
+        _ = model.applyMeasurements(in: grid)
+        grid.layoutSubtreeIfNeeded()
+    }
+    #expect(scroll.horizontalScrollElasticity == .none)
+    applyBatch(2)
+    #expect(clip.bounds.minX == 0)
+    let path = IndexPath(item: 36, section: 0)
+    func centerX() throws -> CGFloat {
+        let frame = try #require(layout.layoutAttributesForItem(at: path)).frame
+        return frame.midX - clip.bounds.minX
+    }
+    move(to: try centerX() - clip.bounds.width / 2)
+    grid.selectionIndexPaths = [path]
+    for step in 0..<24 {
+        let dx: CGFloat = step < 12 ? -12 : 12
+        let previous = try centerX()
+        move(to: clip.bounds.minX + dx)
+        applyBatch(step.isMultiple(of: 2) ? 0.5 : 2)
+        #expect(try centerX() == previous - dx)
+        #expect(grid.selectedFiles == [files[36]])
+    }
+    move(to: layout.collectionViewContentSize.width - clip.bounds.width)
+    source.ratios[files[79]] = 2
+    _ = model.applyMeasurements(in: grid)
+    grid.layoutSubtreeIfNeeded()
+    #expect(clip.bounds.maxX == layout.collectionViewContentSize.width)
+    #expect(!window.isVisible)
+}
+
+@MainActor
 @Test(arguments: TileSize.allCases)
 func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     _ = NSApplication.shared
@@ -227,7 +342,10 @@ func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) thr
                                horizontal: horizontal, commit: { commits.append($0) })
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
-    scroll.frame = CGRect(x: 0, y: 0, width: 620, height: horizontal ? 100 : 480)
+    let frameSize = NSRect(x: 0, y: 0, width: 620, height: horizontal ? 100 : 480)
+    let window = NSWindow(contentRect: frameSize, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = scroll
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source); window.contentView = nil }
     let grid = try #require(scroll.documentView as? GalleryCollectionView)
     scroll.layoutSubtreeIfNeeded()
     grid.reloadData()

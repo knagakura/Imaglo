@@ -20,6 +20,11 @@ import GalleryCore
         backwards = false
     }
 
+    // Layout compensation is not a change in scroll direction.
+    func adjustOffset(by delta: CGFloat) {
+        if let previousOffset { self.previousOffset = previousOffset + delta }
+    }
+
     func updateGrid(_ files: [URL], visible: [Int], offset: CGFloat, horizontal: Bool,
                     snapshotID: UUID, measured: @escaping (Int, URL, CGFloat) -> Void) {
         guard let first = visible.min(), let last = visible.max(),
@@ -31,7 +36,8 @@ import GalleryCore
         let cap = horizontal ? (first == 0 ? 3 : 12) : Self.limit
         let count = min(cap, max(4, visible.count))
         if backwards && first > 0 {
-            update(files[max(0, first - count)..<first], snapshotID: snapshotID, reversed: true)
+            update(files[max(0, first - count)..<first], snapshotID: snapshotID, reversed: true,
+                   measured: horizontal ? measured : nil)
         } else {
             let start = last + 1
             update(files[start..<min(files.count, start + count)], snapshotID: snapshotID, measured: measured)

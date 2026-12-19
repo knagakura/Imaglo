@@ -169,6 +169,33 @@ private func testThumbnail() throws -> CGImage {
     #expect(measured.sorted().suffix(2) == [9_998, 9_999] && measured.count == 47)
 }
 
+@Test @MainActor func rowPrefetchMeasuresOnTheLeftAndIgnoresLayoutCompensation() async throws {
+    let files = (0..<20).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
+    let image = try testThumbnail()
+    let queue = ThumbnailQueue { _ in image }
+    let prefetch = ThumbnailPrefetch(queue: queue)
+    defer { prefetch.cancel() }
+    let id = UUID()
+    var measured = Set<Int>()
+    func advance(_ first: Int, x: CGFloat) {
+        prefetch.updateGrid(files, visible: Array(first..<(first + 4)), offset: x,
+                            horizontal: true, snapshotID: id) { index, url, ratio in
+            #expect(files[index] == url && ratio == 2)
+            measured.insert(index)
+        }
+    }
+    advance(8, x: 400)
+    try await waitFor { queue.isIdle }
+    measured.removeAll()
+    advance(7, x: 365)
+    try await waitFor { queue.isIdle }
+    #expect(measured == [3, 4, 5, 6])
+    prefetch.adjustOffset(by: 168)
+    advance(6, x: 365 + 168 - 16)
+    try await waitFor { queue.isIdle }
+    #expect(measured == [2, 3, 4, 5, 6])
+}
+
 @Test @MainActor func reversingAndRefreshingDiscardStaleLookahead() async throws {
     let files = (0..<100).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
     let decoder = ControlledDecoder()

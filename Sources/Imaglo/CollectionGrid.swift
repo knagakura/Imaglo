@@ -25,7 +25,8 @@ struct CollectionGrid: NSViewRepresentable {
         let scroll = RestoringScrollView()
         scroll.hasVerticalScroller = !horizontal
         scroll.hasHorizontalScroller = horizontal
-        if !horizontal { scroll.verticalScrollElasticity = .allowed }
+        if horizontal { scroll.horizontalScrollElasticity = .none }
+        else { scroll.verticalScrollElasticity = .allowed }
         scroll.restore = position.point
         let grid = GalleryCollectionView(frame: scroll.contentView.bounds)
         position.grid = grid
@@ -204,8 +205,9 @@ struct CollectionGrid: NSViewRepresentable {
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
                 pendingLayout = nil
-                guard !model.square else { return }
-                grid?.collectionViewLayout?.invalidateLayout()
+                guard !model.square, let grid else { return }
+                let adjustment = model.applyMeasurements(in: grid)
+                prefetch.adjustOffset(by: adjustment)
             }
         }
 
