@@ -43,10 +43,29 @@ final class GallerySession {
     var files: [URL] {
         section.media == nil ? section.members(catalog.marks) : load.displayed?.files ?? []
     }
-    var candidates: [URL] { files.filter { section.includes(catalog.marks.flags[$0] ?? []) } }
+    private var shuffleSource: [URL] { section.media == nil ? catalog.marks.newest : files }
+    var candidates: [URL] { section.visibleFiles(shuffleSource, marks: catalog.marks) }
+    var canShuffle: Bool {
+        let section = self.section
+        guard section != .hidden else { return false }
+        let marks = catalog.marks
+        let source = shuffleSource
+        if section.media != nil && !marks.hasHidden { return source.count >= 2 }
+        var count = 0
+        for url in source where section.includes(marks.flags[url] ?? []) {
+            count += 1
+            if count == 2 { return true }
+        }
+        return false
+    }
+
     var visibleRows: [GalleryRow] {
-        (load.displayed?.rows ?? []).filter { row in
-            row.images.contains { catalog.marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false }
+        let rows = load.displayed?.rows ?? []
+        let marks = catalog.marks
+        let filter = matches
+        if !marks.hasHidden && filter == nil { return rows }
+        return rows.filter { row in
+            row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
         }
     }
 

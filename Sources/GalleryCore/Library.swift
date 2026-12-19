@@ -75,44 +75,43 @@ public actor Library {
 
     public func snapshot(from source: MediaSource, media: FolderMedia) throws
         -> (files: [URL], rows: [GalleryRow], modified: [URL: Date]) {
-        var all: [URL] = []
+        var entries = [Entry]()
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
         var scanned = Set<URL>()
         for root in roots {
             try Task.checkCancellation()
             if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
-            let direct: [URL]
             do {
-                direct = try files(in: root, media: media)
+                entries += try files(in: root, media: media)
             } catch let error as CocoaError where source == .combined &&
                 (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
                 // Generated Images may not exist on this Mac.
                 continue
             }
             if supportsChats(in: root) {
-                let groups = try chats(in: root, direct: direct, media: media)
-                all.append(contentsOf: groups.flatMap(\.images))
-            } else {
-                all.append(contentsOf: direct)
+                for child in try chatFolders(in: root) {
+                    entries += try files(in: child, media: media)
+                }
             }
         }
         // A generated-image chat may itself be the other selected root.
         if roots.count > 1 {
             var paths = Set<String>()
-            all = all.filter { paths.insert($0.path).inserted }
+            entries = entries.filter { paths.insert($0.url.path).inserted }
         }
-        var dates = [URL: Date]()
-        var modified = [URL: Date]()
-        for url in all {
+        // Compare dates directly. Only ties need a natural path comparison.
+        try Task.checkCancellation()
+        entries.sort {
+            if $0.date != $1.date { return $0.date > $1.date }
+            return $0.url.path.localizedStandardCompare($1.url.path) == .orderedAscending
+        }
+        var sorted = [URL]()
+        sorted.reserveCapacity(entries.count)
+        var modified = [URL: Date](minimumCapacity: entries.count)
+        for entry in entries {
             try Task.checkCancellation()
-            let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-            dates[url] = values?.creationDate ?? values?.contentModificationDate ?? .distantPast
-            modified[url] = values?.contentModificationDate
-        }
-        let sorted = all.sorted { a, b in
-            let left = dates[a] ?? .distantPast
-            let right = dates[b] ?? .distantPast
-            return left == right ? a.path.localizedStandardCompare(b.path) == .orderedAscending : left > right
+            sorted.append(entry.url)
+            modified[entry.url] = entry.modified
         }
         try Task.checkCancellation()
         guard media == .images, let grouping = grouping(in: source.folderURL) else { return (sorted, [], modified) }
@@ -121,14 +120,16 @@ public actor Library {
         var currentDay: Date?
         var order = [GalleryRowID]()
         var buckets = [GalleryRowID: [URL]]()
-        for url in sorted {
+        for entry in entries {
+            let url = entry.url
             try Task.checkCancellation()
             let id: GalleryRowID
             switch grouping {
             case .chat:
                 id = .chat(url.deletingLastPathComponent())
             case .day:
-                if let date = dates[url], date != .distantPast {
+                let date = entry.date
+                if date != .distantPast {
                     if date < (currentDay ?? .distantFuture) { currentDay = calendar.startOfDay(for: date) }
                     id = .day(currentDay)
                 } else {
@@ -142,38 +143,62 @@ public actor Library {
     }
 
     public func images(in folder: URL) throws -> [URL] {
-        try files(in: folder, media: .images)
+        try namedFiles(in: folder, media: .images)
     }
 
-    private func files(in folder: URL, media: FolderMedia) throws -> [URL] {
+    private struct Entry {
+        let url: URL
+        let date: Date
+        let modified: Date?
+    }
+
+    private func files(in folder: URL, media: FolderMedia) throws -> [Entry] {
         try Task.checkCancellation()
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
         let files = try FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .creationDateKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles])
-        return try files.filter { url in
+            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        var types = [String: Bool]()
+        return try files.compactMap { url in
             try Task.checkCancellation()
-            guard media.includes(url) else { return false }
-            return try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            let ext = url.pathExtension
+            if types[ext] == nil { types[ext] = media.includes(url) }
+            guard types[ext] == true else { return nil }
+            let info = try url.resourceValues(forKeys: keys)
+            guard info.isRegularFile == true else { return nil }
+            return Entry(url: url, date: info.creationDate ?? info.contentModificationDate ?? .distantPast,
+                         modified: info.contentModificationDate)
+        }
+    }
+
+    private func namedFiles(in folder: URL, media: FolderMedia) throws -> [URL] {
+        try files(in: folder, media: media).map(\.url).sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
     }
 
     public func chats(in folder: URL, direct: [URL], media: FolderMedia = .images) throws -> [ChatRow] {
         try Task.checkCancellation()
         guard supportsChats(in: folder) else { return [] }
         var rows = direct.isEmpty ? [] : [ChatRow(id: folder, images: direct)]
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
-        let children = try FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
-        let directories = try children.filter { child in
-            try Task.checkCancellation()
-            let info = try child.resourceValues(forKeys: keys)
-            return info.isDirectory == true && info.isSymbolicLink != true && info.isPackage != true
-        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        let directories = try chatFolders(in: folder).sorted {
+            $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        }
         for child in directories {
-            let files = try files(in: child, media: media)
+            let files = try namedFiles(in: child, media: media)
             if !files.isEmpty { rows.append(ChatRow(id: child, images: files)) }
         }
         try Task.checkCancellation()
         return rows
+    }
+
+    private func chatFolders(in folder: URL) throws -> [URL] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+        let children = try FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        return try children.filter { child in
+            try Task.checkCancellation()
+            let info = try child.resourceValues(forKeys: keys)
+            return info.isDirectory == true && info.isSymbolicLink != true && info.isPackage != true
+        }
     }
 }

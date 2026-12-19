@@ -57,6 +57,11 @@ enum GallerySection: String, CaseIterable {
         return media != nil || (self == .favorites ? flags.contains(.favorite) : flags.contains(.uploaded))
     }
 
+    func visibleFiles(_ files: [URL], marks: MarkSnapshot, matching matches: Set<URL>? = nil) -> [URL] {
+        if media != nil && !marks.hasHidden && matches == nil { return files }
+        return files.filter { includes(marks.flags[$0] ?? []) && matches?.contains($0) != false }
+    }
+
     func members(_ marks: MarkSnapshot) -> [URL] {
         marks.newest.filter { url in
             let flags = marks.flags[url] ?? []

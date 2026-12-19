@@ -12,7 +12,15 @@ public struct MarkSnapshot: Sendable {
     public let revision: Int
     public let flags: [URL: ImageFlags]
     public let newest: [URL]
+    public let hasHidden: Bool
     public static let empty = MarkSnapshot(revision: 0, flags: [:], newest: [])
+
+    init(revision: Int, flags: [URL: ImageFlags], newest: [URL]) {
+        self.revision = revision
+        self.flags = flags
+        self.newest = newest
+        hasHidden = flags.values.contains { $0.contains(.hidden) }
+    }
 }
 
 public actor MarkStore {

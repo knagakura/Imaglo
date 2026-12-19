@@ -37,9 +37,7 @@ struct OrderedGrid: View {
     var body: some View {
         Group {
             if let order {
-                let visible = sorted(order).filter {
-                    section.includes(actions.marks.flags[$0] ?? []) && matches?.contains($0) != false
-                }
+                let visible = section.visibleFiles(sorted(order), marks: actions.marks, matching: matches)
                 if visible.isEmpty {
                     ContentUnavailableView(section.emptyMessage(filtered: matches != nil),
                                            systemImage: section.symbol)

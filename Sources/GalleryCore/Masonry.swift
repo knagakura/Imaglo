@@ -2,29 +2,65 @@ import Foundation
 import CoreGraphics
 
 public struct Masonry {
-    public let frames: [CGRect]
-    public let height: CGFloat
-    private let bottoms: [CGFloat]
+    private static let gap: CGFloat = 8
+    private static let blockSize = 128
+    public private(set) var frames: [CGRect]
+    public var height: CGFloat { bottoms.last ?? 0 }
+    private var bottoms: [CGFloat]
+    private var ratios: [CGFloat]
+    private var columns = 0
+    private var tile: CGFloat = 0
+    private var columnEnds: [[CGFloat]]
+    private var firstDirtyBlock: Int?
 
     public init(width: CGFloat, side: CGFloat, ratios: [CGFloat]) {
-        let gap: CGFloat = 8
+        self.ratios = ratios
+        frames = Array(repeating: .zero, count: ratios.count)
+        bottoms = Array(repeating: 0, count: ratios.count)
+        columnEnds = Array(repeating: [], count: (ratios.count + Self.blockSize - 1) / Self.blockSize)
+        resize(width: width, side: side)
+        prepare()
+    }
+
+    public mutating func resize(width: CGFloat, side: CGFloat) {
+        let gap = Self.gap
         let count = max(1, Int((width + gap) / (side + gap)))
-        let tile = max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count))
-        var heights = Array(repeating: CGFloat.zero, count: count)
-        var rects = [CGRect]()
-        var limits = [CGFloat]()
-        for ratio in ratios {
-            var col = 0
-            for i in 1..<count where heights[i] < heights[col] { col = i }
-            let rect = CGRect(x: CGFloat(col) * (tile + gap), y: heights[col],
-                              width: tile, height: tile * (ratio > 0 ? ratio : 1))
-            rects.append(rect)
-            heights[col] = rect.maxY + gap
-            limits.append(max(limits.last ?? 0, rect.maxY))
+        let next = max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count))
+        guard count != columns || next != tile else { return }
+        columns = count
+        tile = next
+        firstDirtyBlock = 0
+    }
+
+    public mutating func setRatio(_ ratio: CGFloat, at index: Int) {
+        guard ratios[index] != ratio else { return }
+        ratios[index] = ratio
+        let block = index / Self.blockSize
+        firstDirtyBlock = min(firstDirtyBlock ?? block, block)
+    }
+
+    /// Each placement depends only on the preceding column heights. Resume from the
+    /// last clean checkpoint, even when several measurements arrive out of order.
+    public mutating func prepare() {
+        guard let start = firstDirtyBlock else { return }
+        firstDirtyBlock = nil
+        var heights = start == 0 ? Array(repeating: CGFloat.zero, count: columns) : columnEnds[start - 1]
+        var bottom: CGFloat = start == 0 ? 0 : bottoms[start * Self.blockSize - 1]
+        for block in start..<columnEnds.count {
+            let first = block * Self.blockSize
+            for index in first..<min(first + Self.blockSize, ratios.count) {
+                var col = 0
+                for i in 1..<columns where heights[i] < heights[col] { col = i }
+                let ratio = ratios[index]
+                let rect = CGRect(x: CGFloat(col) * (tile + Self.gap), y: heights[col],
+                                  width: tile, height: tile * (ratio > 0 ? ratio : 1))
+                frames[index] = rect
+                heights[col] = rect.maxY + Self.gap
+                bottom = max(bottom, rect.maxY)
+                bottoms[index] = bottom
+            }
+            columnEnds[block] = heights
         }
-        frames = rects
-        bottoms = limits
-        height = limits.last ?? 0
     }
 
     public func visible(in rect: CGRect) -> [Int] {

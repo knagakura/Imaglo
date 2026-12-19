@@ -138,6 +138,12 @@ func refreshCarriesVisibleThumbnailsAndSelectionToNewSlots(horizontal: Bool, squ
     let replacement = try await waitForThumbnail()
     #expect(replacement.width == 2 * replacement.height)
     #expect((photo.contents as AnyObject?) === replacement)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while tile.view.frame.height == tile.view.frame.width && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+        grid.layoutSubtreeIfNeeded()
+    }
+    #expect(tile.view.frame.width == 2 * tile.view.frame.height)
 }
 
 @MainActor

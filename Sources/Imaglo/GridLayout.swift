@@ -73,16 +73,35 @@ final class RestoringScrollView: NSScrollView {
     }
 }
 
-private final class MasonryLayout: NSCollectionViewLayout {
+final class MasonryLayout: NSCollectionViewLayout {
     private var geometry: Masonry?
     private var width: CGFloat = 0
+    private var filesChanged = true
+
+    func resetFiles() {
+        filesChanged = true
+    }
+
+    func measure(_ ratio: CGFloat, at index: Int) {
+        guard !filesChanged else { return }
+        geometry?.setRatio(ratio, at: index)
+    }
 
     override func prepare() {
         super.prepare()
         guard let grid = collectionView, let source = grid.dataSource as? CollectionGrid.Source else { return }
         width = max(1, grid.bounds.width)
-        geometry = Masonry(width: width, side: CGFloat(source.model.size.rawValue),
-                           ratios: source.model.files.map { source.ratios[$0] ?? 1 })
+        let side = CGFloat(source.model.size.rawValue)
+        if filesChanged {
+            let files = source.model.files
+            let ratios = source.ratios.isEmpty ? Array(repeating: CGFloat(1), count: files.count)
+                : files.map { source.ratios[$0] ?? 1 }
+            geometry = Masonry(width: width, side: side, ratios: ratios)
+            filesChanged = false
+        } else {
+            geometry?.resize(width: width, side: side)
+            geometry?.prepare()
+        }
     }
 
     override var collectionViewContentSize: NSSize {

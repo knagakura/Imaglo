@@ -4,7 +4,7 @@ import Testing
 @testable import Imaglo
 
 @MainActor
-private func withSession(_ test: (GallerySession) async throws -> Void) async throws {
+private func withSession(_ test: (GallerySession, MarkStore) async throws -> Void) async throws {
     let suite = "ImagloTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -17,18 +17,20 @@ private func withSession(_ test: (GallerySession) async throws -> Void) async th
     for name in ["one.png", "two.png", "three.png"] {
         try Data().write(to: library.downloadsRoot.appendingPathComponent(name))
     }
+    let store = MarkStore(directory: root)
     let session = GallerySession(folder: library.downloadsRoot, library: library,
-                                 catalog: GalleryCatalog(store: MarkStore(directory: root)),
+                                 catalog: GalleryCatalog(store: store),
                                  recent: RecentFolders(defaults: defaults))
-    try await test(session)
+    try await test(session, store)
 }
 
 @Test @MainActor func changingLocationDropsStaleRequestsAndKeepsIndependentMediaSources() async throws {
-    try await withSession { session in
+    try await withSession { session, _ in
         let downloads = session.library.downloadsRoot
         let generated = session.library.generatedRoot
         let stale = session.load.request
         session.openFolder(generated)
+        #expect(!session.canShuffle)
         await session.loadContent(for: stale)
         #expect(session.load.initial && session.recent.folders.isEmpty)
         await session.loadContent(for: session.load.request)
@@ -56,11 +58,12 @@ private func withSession(_ test: (GallerySession) async throws -> Void) async th
         await session.loadContent(for: session.load.request)
         #expect(session.recent.folders == [downloads, generated])
         #expect(session.files.count == 3)
+        #expect(session.canShuffle)
     }
 }
 
 @Test @MainActor func refreshingRetainsTheViewportAndCommitsFilesAndRowsTogether() async throws {
-    try await withSession { session in
+    try await withSession { session, _ in
         await session.loadContent(for: session.load.request)
         let first = try #require(session.visibleRows.first)
         let position = try #require(session.rowPositions[first.id])
@@ -83,7 +86,7 @@ private func withSession(_ test: (GallerySession) async throws -> Void) async th
 }
 
 @Test @MainActor func searchesAndShufflesNeverOverlapOrRestoreAnOldFilter() async throws {
-    try await withSession { session in
+    try await withSession { session, _ in
         await session.loadContent(for: session.load.request)
         session.beginSearch()
         session.searchText = "one"
@@ -92,6 +95,8 @@ private func withSession(_ test: (GallerySession) async throws -> Void) async th
         #expect(session.shuffle == nil)
         await session.search(old)
         #expect(session.matches?.map(\.lastPathComponent) == ["one.png"])
+        let visible = session.section.visibleFiles(session.files, marks: session.catalog.marks, matching: session.matches)
+        #expect(visible.map(\.lastPathComponent) == ["one.png"])
         session.closeSearch()
         session.draw()
         let draw = try #require(session.shuffle)
@@ -104,5 +109,26 @@ private func withSession(_ test: (GallerySession) async throws -> Void) async th
         session.openFolder(session.library.generatedRoot)
         #expect(session.shuffle == nil && session.files.isEmpty)
         #expect(!session.searchPresented && session.matches == nil)
+    }
+}
+
+@Test @MainActor func shuffleEligibilityCountsOnlyVisibleAlbumMembers() async throws {
+    try await withSession { session, store in
+        let files = try await session.library.images(in: session.library.downloadsRoot)
+        _ = try await store.toggle(.favorite, for: files)
+        _ = try await store.toggle(.uploaded, for: [files[0], files[1]])
+        _ = try await store.toggle(.hidden, for: [files[0]])
+        await session.loadContent(for: session.load.request)
+        #expect(session.canShuffle)
+        #expect(Set(session.candidates) == Set(files.dropFirst()))
+        session.selectAlbum(.favorites)
+        #expect(session.canShuffle)
+        #expect(Set(session.candidates) == Set(files.dropFirst()))
+        session.selectAlbum(.uploaded)
+        #expect(!session.canShuffle)
+        #expect(session.candidates == [files[1]])
+        session.selectAlbum(.hidden)
+        #expect(!session.canShuffle)
+        #expect(session.candidates == [files[0]])
     }
 }

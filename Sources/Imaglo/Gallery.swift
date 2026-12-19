@@ -116,7 +116,7 @@ private struct GalleryBrowser: View {
                     Button("元の並びに戻る", systemImage: "arrow.uturn.backward") { session.endShuffle() }
                         .labelStyle(.iconOnly).buttonStyle(.borderless).help("元の並びに戻る")
                     Button("もう一度", systemImage: "shuffle", action: session.draw)
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("もう一度").disabled(session.candidates.count < 2)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).help("もう一度").disabled(!session.canShuffle)
                 } else if session.searchPresented {
                     TextField("ファイル名を検索", text: $session.searchText)
                         .textFieldStyle(.roundedBorder).focused($searching)
@@ -195,7 +195,7 @@ private struct GalleryBrowser: View {
                 }.pickerStyle(.inline)
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: session.draw)
-                    .disabled(showsRows || session.searchPresented || session.section == .hidden || session.candidates.count < 2)
+                    .disabled(showsRows || session.searchPresented || !session.canShuffle)
             }.help("並び順: " + book.sort.rawValue).disabled(session.shuffle != nil || session.load.initial)
             Button("再読み込み", systemImage: "arrow.clockwise", action: session.refresh)
                 .keyboardShortcut("r").disabled(session.load.loading || (session.section == .folder && session.folder == nil))

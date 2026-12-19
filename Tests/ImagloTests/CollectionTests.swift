@@ -185,6 +185,39 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
 }
 
 @MainActor
+@Test func masonryTracksRatiosByFileAfterReorderingAndInsertion() throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let files = (0..<4).map { root.appendingPathComponent("\($0).gif") }
+    let position = ScrollOffset()
+    func model(_ urls: [URL]) -> CollectionGrid {
+        CollectionGrid(files: urls, size: .tiny, square: false, position: position, commit: { _ in })
+    }
+    let initial = model(Array(files.prefix(3)))
+    let source = initial.makeCoordinator()
+    source.ratios = [files[0]: 2, files[1]: 0.5, files[2]: 1]
+    let scroll = initial.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    scroll.frame = CGRect(x: 0, y: 0, width: 620, height: 480)
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    func ratios() throws -> [CGFloat] {
+        grid.layoutSubtreeIfNeeded()
+        return try source.model.files.indices.map { i in
+            let path = IndexPath(item: i, section: 0)
+            let rect = try #require(grid.collectionViewLayout?.layoutAttributesForItem(at: path)?.frame)
+            return rect.height / rect.width
+        }
+    }
+    #expect(try ratios() == [2, 0.5, 1])
+    source.update(model([files[1], files[0], files[2]]), in: scroll)
+    #expect(try ratios() == [0.5, 2, 1])
+    source.update(model([files[3], files[1], files[0], files[2]]), in: scroll)
+    #expect(try ratios() == [1, 0.5, 2, 1])
+}
+
+@MainActor
 @Test(arguments: [(false, false), (false, true), (true, false)])
 func reorderingKeepsVisibleCellsAndSelection(horizontal: Bool, square: Bool) throws {
     _ = NSApplication.shared

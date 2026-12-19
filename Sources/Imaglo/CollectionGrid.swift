@@ -82,7 +82,10 @@ struct CollectionGrid: NSViewRepresentable {
                 refreshThumbnails(in: grid, for: snapshot)
             }
             model = next
-            if filesChanged { replaceFiles(in: grid, previous: previous.files) }
+            if filesChanged {
+                (grid.collectionViewLayout as? MasonryLayout)?.resetFiles()
+                replaceFiles(in: grid, previous: previous.files)
+            }
             next.updateLayout(from: previous, in: grid)
             if previous.allowsPlayback != next.allowsPlayback {
                 for case let tile as Tile in grid.visibleItems() { tile.setAnimation(next.allowsPlayback) }
@@ -99,9 +102,7 @@ struct CollectionGrid: NSViewRepresentable {
             for case let tile as Tile in grid.visibleItems() {
                 guard let url = tile.url,
                       tile.thumbnail == nil || snapshot.needsUpdate(url, since: model.snapshot) else { continue }
-                tile.refresh { [weak self, weak grid] url, ratio in
-                    if let grid { self?.measure(url, ratio: ratio, grid: grid) }
-                }
+                tile.refresh(measured: measurement(for: tile, in: grid))
             }
         }
 
@@ -144,10 +145,26 @@ struct CollectionGrid: NSViewRepresentable {
             pendingLayout = nil
         }
 
-        private func measure(_ url: URL, ratio: CGFloat, grid: NSCollectionView) {
-            guard ratios[url] != ratio else { return }
-            ratios[url] = ratio
-            guard !model.square, pendingLayout == nil else { return }
+        private func measurement(for tile: Tile, in grid: NSCollectionView) -> (URL, CGFloat) -> Void {
+            { [weak self, weak grid, weak tile] url, ratio in
+                guard let self, let grid, let tile, tile.url == url else { return }
+                let previous = ratios.updateValue(ratio, forKey: url) ?? 1
+                guard !model.square, ratio != previous else { return }
+                if let layout = grid.collectionViewLayout as? MasonryLayout {
+                    // The tile may have changed slots while its thumbnail was loading.
+                    if let index = grid.indexPath(for: tile)?.item,
+                       model.files.indices.contains(index), model.files[index] == url {
+                        layout.measure(ratio, at: index)
+                    } else {
+                        layout.resetFiles()
+                    }
+                }
+                scheduleLayout(in: grid)
+            }
+        }
+
+        private func scheduleLayout(in grid: NSCollectionView) {
+            guard pendingLayout == nil else { return }
             pendingLayout = Task { [weak self, weak grid] in
                 do { try await Task.sleep(for: .milliseconds(50)) }
                 catch { return }
@@ -203,9 +220,8 @@ struct CollectionGrid: NSViewRepresentable {
         }
 
         private func bind(_ tile: Tile, url: URL, in grid: NSCollectionView, thumbnail: CGImage? = nil) {
-            tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.allowsPlayback) { [weak self, weak grid] url, ratio in
-                if let grid { self?.measure(url, ratio: ratio, grid: grid) }
-            }
+            tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.allowsPlayback,
+                      measured: measurement(for: tile, in: grid))
             tile.setFlags(model.actions.marks.flags[url] ?? [])
         }
 
