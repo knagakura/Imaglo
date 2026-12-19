@@ -10,17 +10,24 @@ import Testing
     let book = OrderBook(store: store)
     let files = (0...2).map { root.appendingPathComponent("\($0).png") }
     let day = Date(timeIntervalSince1970: 1735689600)
-    let scope = GalleryRowID.day(day).orderScope
+    let library = Library(downloadsRoot: root)
+    let scope = GalleryRowID.day(day).orderScope(in: root, library: library)
+    #expect(scope == "downloads:day:1735689600")
     let list = await book.load(files, scope: scope)
     book.move(files.reversed(), in: list, undo: nil)
     await book.waitForSave(list)
     let newFile = root.appendingPathComponent("new.png")
     let restored = await store.restore([newFile] + files, scope: scope)
     #expect(restored == [newFile] + files.reversed())
-    let nextDay = GalleryRowID.day(day.addingTimeInterval(86400)).orderScope
+    let nextDay = GalleryRowID.day(day.addingTimeInterval(86400)).orderScope(in: root, library: library)
     #expect(await store.restore(files, scope: nextDay) == files)
     #expect(await store.restore(files, scope: GallerySection.folder.orderScope(folder: root)) == files)
-    #expect(GalleryRowID.chat(root).orderScope == "chat:" + root.path)
+    #expect(GalleryRowID.chat(root).orderScope(in: root, library: library) == "chat:" + root.path)
+    let folders = [root, root.appendingPathComponent("A"), root.appendingPathComponent("B"), library.generatedRoot]
+    let scopes = folders.map { GalleryRowID.day(day).orderScope(in: $0, library: library) }
+    #expect(Set(scopes).count == folders.count)
+    try await store.save(files.reversed(), scope: scopes[1])
+    #expect(await store.restore(files, scope: scopes[2]) == files)
 }
 
 @Test @MainActor func undoRedoReconcilesNewAndMissingImages() async throws {

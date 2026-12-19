@@ -29,14 +29,19 @@ func downloadRowsRespectLocalMidnightAndKeepNewFilesFirst(zone: String, start: S
     try add(".hidden.png", tomorrow)
     try add("movie.mp4", tomorrow)
     let before = try await library.snapshot(in: root)
-    #expect(before.rows.map(\.images).flatMap { $0 } == before.files)
-    #expect(before.rows.map { $0.images.map(\.lastPathComponent) } == [["end.gif", "start.png"], ["previous.jpg"]])
-    #expect(before.rows.first?.id == .day(midnight))
+    #expect(before.rows.days.flatMap(\.images) == before.files)
+    #expect(before.rows.days.map { $0.images.map(\.lastPathComponent) } == [["end.gif", "start.png"], ["previous.jpg"]])
+    #expect(before.rows.days.first?.id == .day(midnight))
+    #expect(before.rows.chats.isEmpty)
     try add("next.jpg", tomorrow)
     let after = try await library.snapshot(in: root)
-    #expect(after.rows.first?.id == .day(tomorrow))
-    #expect(after.rows.dropFirst().map(\.id) == before.rows.map(\.id))
-    #expect(after.rows.first?.images.map(\.lastPathComponent) == ["next.jpg"])
+    #expect(after.rows.days.first?.id == .day(tomorrow))
+    #expect(after.rows.days.dropFirst().map(\.id) == before.rows.days.map(\.id))
+    #expect(after.rows.days.first?.images.map(\.lastPathComponent) == ["next.jpg"])
+    let regular = try await Library(calendar: calendar).snapshot(in: root)
+    #expect(regular.rows.days.map(\.id) == after.rows.days.map(\.id))
+    #expect(regular.rows.days.map(\.images) == after.rows.days.map(\.images))
+    #expect(regular.rows.chats.isEmpty)
     for media in [FolderMedia.videos, .gifs] {
         let filtered = try await library.snapshot(in: root, media: media)
         #expect(filtered.rows.isEmpty)
@@ -44,16 +49,16 @@ func downloadRowsRespectLocalMidnightAndKeepNewFilesFirst(zone: String, start: S
     }
 }
 
-@Test func onlyDownloadsHasDayRowsAndOnlyGeneratedImagesHasChatRows() async throws {
+@Test func onlyTheConfiguredRootsGetSpecialHandling() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
     let generated = root.appendingPathComponent("generated", isDirectory: true)
     let library = Library(generatedRoot: generated, downloadsRoot: downloads)
-    #expect(library.grouping(in: nil) == nil)
-    #expect(library.grouping(in: downloads) == .day)
-    #expect(library.grouping(in: generated) == .chat)
-    #expect(library.grouping(in: downloads.appendingPathComponent("Downloads")) == nil)
-    #expect(library.grouping(in: generated.appendingPathComponent("chat")) == nil)
+    #expect(!library.isDownloads(nil))
+    #expect(library.isDownloads(downloads))
+    #expect(library.supportsChats(in: generated))
+    #expect(!library.isDownloads(downloads.appendingPathComponent("Downloads")))
+    #expect(!library.supportsChats(in: generated.appendingPathComponent("chat")))
     let cancelled = Task {
         withUnsafeCurrentTask { $0?.cancel() }
         return try await library.snapshot(in: downloads)

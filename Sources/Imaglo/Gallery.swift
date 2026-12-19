@@ -34,8 +34,15 @@ private struct GalleryBrowser: View {
     @AppStorage("downloadsByDay") private var downloadsByDay = true
     @Environment(\.undoManager) private var undoManager
 
-    private var rowMode: Binding<Bool> { session.grouping == .day ? $downloadsByDay : $session.byChat }
-    private var showsRows: Bool { session.grouping != nil && rowMode.wrappedValue && session.shuffle == nil }
+    private var rowMode: Binding<FolderView> {
+        if session.section == .folder && session.library.isDownloads(session.folder) {
+            return Binding(get: { downloadsByDay ? .day : .all }, set: { downloadsByDay = $0 == .day })
+        }
+        return $session.folderView
+    }
+    private var activeView: FolderView { session.shuffle == nil ? rowMode.wrappedValue : .all }
+    private var showsRows: Bool { activeView != .all }
+    private var viewport: RowViewport { activeView == .chat ? session.chatViewport : session.dayViewport }
 
     private var actions: ImageActions {
         ImageActions(marks: session.catalog.marks, transfer: transfer, mark: session.catalog.toggle)
@@ -54,7 +61,7 @@ private struct GalleryBrowser: View {
     }
 
     private var atTop: Bool {
-        if showsRows { return session.rowsAtTop }
+        if showsRows { return viewport.atTop }
         let position = session.shuffle == nil ? session.gridPosition : session.shufflePosition
         guard let scroll = position.grid?.enclosingScrollView else { return true }
         return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
@@ -67,7 +74,7 @@ private struct GalleryBrowser: View {
 
     private func rowPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
         guard showsRows, !session.load.loading else { return }
-        session.pull.receive(phase, dy: delta, atTop: session.rowsAtTop, refresh: refreshFromTop)
+        session.pull.receive(phase, dy: delta, atTop: viewport.atTop, refresh: refreshFromTop)
     }
 
     var body: some View {
@@ -85,7 +92,7 @@ private struct GalleryBrowser: View {
         .alert("画像の印を保存できませんでした", isPresented: Binding(
             get: { session.catalog.error != nil }, set: { if !$0 { session.catalog.error = nil } }
         )) { Button("OK") { session.catalog.error = nil } } message: { Text(session.catalog.error ?? "") }
-        .onChange(of: showsRows) { session.pull.cancel(); resetOrdering() }
+        .onChange(of: activeView) { session.pull.cancel(); resetOrdering() }
         .alert("並び順を保存できませんでした", isPresented: Binding(
             get: { book.failure != nil }, set: { if !$0 { book.failure = nil } }
         )) {
@@ -141,17 +148,19 @@ private struct GalleryBrowser: View {
                     ContentUnavailableView(error, systemImage: "exclamationmark.triangle")
                 } else {
                     ZStack {
-                        if session.grouping != .day || !showsRows {
+                        if showsRows, let folder = session.folder {
+                            rowList(in: folder, mode: activeView, viewport: viewport).id(activeView)
+                        } else {
                             OrderedGrid(book: book, section: session.section, actions: actions,
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
                                         scope: session.orderScope,
                                         files: session.files, size: size, square: square,
                                         position: session.gridPosition, preview: showPreview,
-                                        allowsPlayback: !showsRows && session.shuffle == nil && preview == nil,
+                                        allowsPlayback: session.shuffle == nil && preview == nil,
                                         snapshot: session.load.displayed)
-                                .opacity(showsRows || session.shuffle != nil ? 0 : 1)
-                                .allowsHitTesting(!showsRows && session.shuffle == nil)
-                                .accessibilityHidden(showsRows || session.shuffle != nil)
+                                .opacity(session.shuffle != nil ? 0 : 1)
+                                .allowsHitTesting(session.shuffle == nil)
+                                .accessibilityHidden(session.shuffle != nil)
                         }
                         if let shuffle = session.shuffle {
                             CollectionGrid(files: shuffle.files, size: size, square: square,
@@ -163,9 +172,6 @@ private struct GalleryBrowser: View {
                                 .onChange(of: session.candidates, initial: true) { _, available in
                                     session.keepShuffledFiles(available)
                                 }
-                        }
-                        if session.grouping == .chat || showsRows {
-                            rowList.opacity(showsRows ? 1 : 0).allowsHitTesting(showsRows).accessibilityHidden(!showsRows)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,11 +214,12 @@ private struct GalleryBrowser: View {
         }
     }
 
-    @ViewBuilder private var rowList: some View {
-        let visibleRows = session.visibleRows
+    @ViewBuilder private func rowList(in folder: URL, mode: FolderView, viewport: RowViewport) -> some View {
+        @Bindable var position = viewport
+        let visibleRows = session.visibleRows(for: mode)
         if visibleRows.isEmpty {
             ContentUnavailableView(session.section.emptyMessage(filtered: session.matches != nil), systemImage: "photo")
-                .onAppear { session.rowsAtTop = true }
+                .onAppear { position.atTop = true }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -221,9 +228,10 @@ private struct GalleryBrowser: View {
                             rowTitle(row.id)
                             OrderedGrid(book: book, section: .folder, actions: actions,
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
-                                        scope: row.id.orderScope, files: row.images, size: size, square: square,
+                                        scope: row.id.orderScope(in: folder, library: session.library),
+                                        files: row.images, size: size, square: square,
                                         horizontal: true, position: session.rowPositions[row.id] ?? ScrollOffset(),
-                                        preview: showPreview, chatPull: rowPull, allowsPlayback: showsRows && preview == nil,
+                                        preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                                         snapshot: session.load.displayed)
                                 .frame(height: CGFloat(size.rawValue) + 16)
                         }
@@ -233,8 +241,8 @@ private struct GalleryBrowser: View {
                 }.scrollTargetLayout().padding(.top, 4)
                 .onGeometryChange(for: Bool.self) { geometry in
                     geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
-                } action: { session.rowsAtTop = $0 }
-            }.scrollPosition(id: $session.topRow, anchor: .top)
+                } action: { position.atTop = $0 }
+            }.scrollPosition(id: $position.topRow, anchor: .top)
                 .scrollBounceBehavior(.always, axes: .vertical)
         }
     }
@@ -262,10 +270,14 @@ private struct GalleryBrowser: View {
 }
 
 extension GalleryRowID {
-    var orderScope: String {
+    func orderScope(in folder: URL, library: Library) -> String {
         switch self {
-        case .chat(let url): "chat:" + url.path
-        case .day(let day): "downloads:day:" + (day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown")
+        case .chat(let url): return "chat:" + url.path
+        case .day(let day):
+            let stamp = day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown"
+            // Keep the original key for existing Downloads orders.
+            if library.isDownloads(folder) { return "downloads:day:" + stamp }
+            return "day:" + stamp + ":" + folder.standardizedFileURL.path
         }
     }
 }

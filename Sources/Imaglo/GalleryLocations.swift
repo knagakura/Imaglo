@@ -8,7 +8,7 @@ private enum Location: Hashable {
 
 struct GalleryLocations: View {
     let session: GallerySession
-    @Binding var rowMode: Bool
+    @Binding var rowMode: FolderView
     let choose: () -> Void
 
     private func locationPicker(compact: Bool = false) -> some View {
@@ -50,36 +50,44 @@ struct GalleryLocations: View {
         .labelStyle(.iconOnly).fixedSize().help("場所")
     }
 
-    private var rowLabel: String { session.grouping == .day ? "日付別" : "チャット別" }
-
     private var rowPicker: some View {
         Picker("表示", selection: $rowMode) {
-            Text("一覧").tag(false)
-            Text(rowLabel).tag(true)
-        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            ForEach(session.availableViews, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }.labelsHidden()
+    }
+
+    private var rowSymbol: String {
+        switch rowMode {
+        case .all: "square.grid.2x2"
+        case .day: "calendar"
+        case .chat: "rectangle.stack"
+        }
     }
 
     var body: some View {
-        let hasRows = session.grouping != nil
+        let hasRows = !session.availableViews.isEmpty
         ViewThatFits(in: .horizontal) {
             HStack {
                 locationPicker().pickerStyle(.segmented)
-                if hasRows { rowPicker }
+                if hasRows { rowPicker.pickerStyle(.segmented) }
             }.fixedSize()
             HStack {
                 locationMenu
                 locationPicker(compact: true).pickerStyle(.segmented)
-                if hasRows { rowPicker }
+                if hasRows { rowPicker.pickerStyle(.segmented) }
             }.fixedSize()
             HStack {
                 locationPicker().pickerStyle(.menu)
-                if hasRows { rowPicker }
+                if hasRows { rowPicker.pickerStyle(.segmented) }
             }.fixedSize()
             HStack(spacing: 6) {
                 locationMenu
                 if hasRows {
-                    Toggle(rowLabel, systemImage: session.grouping == .day ? "calendar" : "rectangle.stack", isOn: $rowMode)
-                        .labelStyle(.iconOnly).toggleStyle(.button).help(rowLabel)
+                    Menu("表示", systemImage: rowSymbol) {
+                        rowPicker.pickerStyle(.inline)
+                    }.labelStyle(.iconOnly).fixedSize().help("表示: " + rowMode.rawValue)
                 }
             }.controlSize(.small)
         }

@@ -14,10 +14,6 @@ public enum FolderMedia: Sendable {
     }
 }
 
-public enum RowGrouping: Sendable {
-    case chat, day
-}
-
 public enum GalleryRowID: Hashable, Sendable {
     case chat(URL)
     case day(Date?)
@@ -25,11 +21,19 @@ public enum GalleryRowID: Hashable, Sendable {
 
 public struct ImageRow<ID: Hashable & Sendable>: Identifiable, Sendable {
     public let id: ID
-    public let images: [URL]
+    public fileprivate(set) var images: [URL]
 }
 
 public typealias ChatRow = ImageRow<URL>
 public typealias GalleryRow = ImageRow<GalleryRowID>
+
+public struct GalleryRows: Sendable {
+    public fileprivate(set) var days: [GalleryRow] = []
+    public fileprivate(set) var chats: [GalleryRow] = []
+
+    public init() {}
+    public var isEmpty: Bool { days.isEmpty && chats.isEmpty }
+}
 
 public enum MediaSource: Hashable, Sendable {
     case combined
@@ -61,20 +65,17 @@ public actor Library {
         folder?.standardizedFileURL.path == generatedRoot.path
     }
 
-    public nonisolated func grouping(in folder: URL?) -> RowGrouping? {
-        guard let folder else { return nil }
-        if supportsChats(in: folder) { return .chat }
-        if folder.standardizedFileURL.path == downloadsRoot.path { return .day }
-        return nil
+    public nonisolated func isDownloads(_ folder: URL?) -> Bool {
+        folder?.standardizedFileURL.path == downloadsRoot.path
     }
 
     public func snapshot(in folder: URL, media: FolderMedia = .images) throws
-        -> (files: [URL], rows: [GalleryRow], modified: [URL: Date]) {
+        -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         try snapshot(from: .folder(folder), media: media)
     }
 
     public func snapshot(from source: MediaSource, media: FolderMedia) throws
-        -> (files: [URL], rows: [GalleryRow], modified: [URL: Date]) {
+        -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         var entries = [Entry]()
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
         var scanned = Set<URL>()
@@ -108,38 +109,40 @@ public actor Library {
         var sorted = [URL]()
         sorted.reserveCapacity(entries.count)
         var modified = [URL: Date](minimumCapacity: entries.count)
+        var rows = GalleryRows()
+        let groupDays = media == .images && source.folderURL != nil
+        let groupChats = groupDays && supportsChats(in: source.folderURL)
+        var chatIndices: [URL: Int] = [:]
+        var currentDay: Date?
         for entry in entries {
             try Task.checkCancellation()
             sorted.append(entry.url)
             modified[entry.url] = entry.modified
-        }
-        try Task.checkCancellation()
-        guard media == .images, let grouping = grouping(in: source.folderURL) else { return (sorted, [], modified) }
-        // Newest first: each day is contiguous. Resolve local midnight only
-        // when crossing into an earlier day, including on daylight-saving changes.
-        var currentDay: Date?
-        var order = [GalleryRowID]()
-        var buckets = [GalleryRowID: [URL]]()
-        for entry in entries {
-            let url = entry.url
-            try Task.checkCancellation()
-            let id: GalleryRowID
-            switch grouping {
-            case .chat:
-                id = .chat(url.deletingLastPathComponent())
-            case .day:
-                let date = entry.date
-                if date != .distantPast {
-                    if date < (currentDay ?? .distantFuture) { currentDay = calendar.startOfDay(for: date) }
-                    id = .day(currentDay)
+            guard groupDays else { continue }
+
+            // Newest first: a day is contiguous, but a chat can span multiple days.
+            if entry.date == .distantPast {
+                currentDay = nil
+            } else if entry.date < (currentDay ?? .distantFuture) {
+                currentDay = calendar.startOfDay(for: entry.date)
+            }
+            if rows.days.last?.id != .day(currentDay) {
+                rows.days.append(GalleryRow(id: .day(currentDay), images: []))
+            }
+            rows.days[rows.days.count - 1].images.append(entry.url)
+
+            if groupChats {
+                let chat = entry.url.deletingLastPathComponent()
+                if let index = chatIndices[chat] {
+                    rows.chats[index].images.append(entry.url)
                 } else {
-                    id = .day(nil)
+                    chatIndices[chat] = rows.chats.count
+                    rows.chats.append(GalleryRow(id: .chat(chat), images: [entry.url]))
                 }
             }
-            if buckets[id] == nil { order.append(id) }
-            buckets[id, default: []].append(url)
         }
-        return (sorted, order.map { GalleryRow(id: $0, images: buckets[$0] ?? []) }, modified)
+        try Task.checkCancellation()
+        return (sorted, rows, modified)
     }
 
     public func images(in folder: URL) throws -> [URL] {

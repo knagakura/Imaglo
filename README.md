@@ -94,9 +94,9 @@ Square thumbnails use on-device face detection to keep everyone in frame when po
 
 **Open any folder** and its name becomes the first tab. **GIF** and **Videos** (`動画`) show only files directly inside that folder. Use <kbd>⌘O</kbd> or the recent folders menu to change folders.
 
-**Downloads** and **Generated Images** appear together only when you open one of those two folders. Downloads opens **By Date** (`日付別`) with one horizontal row per local calendar day, newest first. Imaglo uses the file's creation date, falling back to its modification date. Switch to **All** (`一覧`) for a single grid. Imaglo remembers your choice.
+Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gives each local calendar day a horizontal row, newest first. Imaglo uses the file's creation date, falling back to its modification date. Each folder remembers its view while the window is open. Downloads starts in By Date and remembers your choice between launches.
 
-**Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation.
+**Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. By Date brings images from the same day together across conversations.
 
 In both row views, images share a height and keep their natural proportions unless square cropping is on. Each row keeps its own order, independent of the combined gallery.
 
@@ -112,9 +112,9 @@ Click a video to loop it silently in place. Click it again to pause, or click an
 <summary>Which files appear?</summary>
 
 - Downloads and ordinary folders show only matching files directly inside them.
-- Generated Images also reads one level of chat folders. Images at the root get their own row. Rows are sorted by their newest image.
+- Generated Images also reads one level of chat folders. In By Chat, images at the root get their own row and rows are sorted by their newest image.
 - Hidden entries, empty chat folders, packages, and symbolic links to folders are skipped.
-- Switching between the combined gallery and chat rows preserves scroll positions. Opening a different folder resets them.
+- Switching between All, By Date, and By Chat preserves separate scroll positions. Opening a different folder resets them.
 
 </details>
 

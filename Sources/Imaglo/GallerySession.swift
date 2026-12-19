@@ -2,6 +2,18 @@ import Foundation
 import GalleryCore
 import Observation
 
+enum FolderView: String {
+    case all = "一覧"
+    case day = "日付別"
+    case chat = "チャット別"
+}
+
+@MainActor @Observable
+final class RowViewport {
+    var topRow: GalleryRowID?
+    var atTop = true
+}
+
 /// One window owns its navigation, temporary browsing mode and visible snapshot.
 @MainActor @Observable
 final class GallerySession {
@@ -25,9 +37,9 @@ final class GallerySession {
     private(set) var gridPosition = ScrollOffset()
     private(set) var shufflePosition = ScrollOffset()
     private(set) var rowPositions: [GalleryRowID: ScrollOffset] = [:]
-    var topRow: GalleryRowID?
-    var rowsAtTop = true
-    var byChat = false
+    private(set) var dayViewport = RowViewport()
+    private(set) var chatViewport = RowViewport()
+    private var folderViews: [URL: FolderView] = [:]
 
     init(folder: URL?, library: Library, catalog: GalleryCatalog, recent: RecentFolders) {
         self.folder = folder
@@ -37,7 +49,7 @@ final class GallerySession {
     }
 
     // The open folder remains the context when browsing a media tab or album.
-    var showsGeneratedImages: Bool { library.grouping(in: folder) != nil }
+    var showsGeneratedImages: Bool { library.isDownloads(folder) || library.supportsChats(in: folder) }
     var showsSourcePicker: Bool { section.hasSourcePicker && showsGeneratedImages }
     var albums: [GallerySection] {
         GallerySection.allCases.dropFirst().filter { folder != nil || $0.media == nil }
@@ -48,7 +60,22 @@ final class GallerySession {
         return folder.map(MediaSource.folder)
     }
     var orderScope: String { section.orderScope(folder: source?.folderURL) }
-    var grouping: RowGrouping? { section == .folder ? library.grouping(in: folder) : nil }
+    var availableViews: [FolderView] {
+        guard section == .folder, let folder else { return [] }
+        return library.supportsChats(in: folder) ? [.all, .day, .chat] : [.all, .day]
+    }
+
+    var folderView: FolderView {
+        get {
+            guard section == .folder, let folder else { return .all }
+            return folderViews[folder] ?? .all
+        }
+        set {
+            guard let folder, availableViews.contains(newValue) else { return }
+            folderViews[folder] = newValue
+        }
+    }
+
     var showsStart: Bool { section == .folder && (folder == nil || (load.initial && load.failure != nil)) }
     var files: [URL] {
         section.media == nil ? section.members(catalog.marks) : load.displayed?.files ?? []
@@ -69,8 +96,14 @@ final class GallerySession {
         return false
     }
 
-    var visibleRows: [GalleryRow] {
-        let rows = load.displayed?.rows ?? []
+    func visibleRows(for view: FolderView) -> [GalleryRow] {
+        guard let groups = load.displayed?.rows else { return [] }
+        let rows: [GalleryRow]
+        switch view {
+        case .all: return []
+        case .day: rows = groups.days
+        case .chat: rows = groups.chats
+        }
         let marks = catalog.marks
         let filter = matches
         if !marks.hasHidden && filter == nil { return rows }
@@ -107,17 +140,17 @@ final class GallerySession {
         if shuffle != nil { mode = .browsing }
         matches = nil
         section = destination
-        byChat = false
         gridPosition = ScrollOffset()
         rowPositions = [:]
-        topRow = nil
-        rowsAtTop = true
+        dayViewport = RowViewport()
+        chatViewport = RowViewport()
         load = GalleryLoad()
     }
 
     func refresh() {
         pull.cancel()
-        if rowsAtTop { topRow = nil }
+        if dayViewport.atTop { dayViewport.topRow = nil }
+        if chatViewport.atTop { chatViewport.topRow = nil }
         load.refresh()
     }
 
@@ -137,9 +170,16 @@ final class GallerySession {
             let result = try await library.snapshot(from: source, media: media)
             guard accepts(request) else { return }
             if load.initial, section == .folder, let folder { recent.record(folder) }
-            rowPositions = Dictionary(uniqueKeysWithValues: result.rows.map {
+            let rows = result.rows.days + result.rows.chats
+            rowPositions = Dictionary(uniqueKeysWithValues: rows.map {
                 ($0.id, rowPositions[$0.id] ?? ScrollOffset())
             })
+            for viewport in [dayViewport, chatViewport] {
+                if let id = viewport.topRow, rowPositions[id] == nil {
+                    viewport.topRow = nil
+                    viewport.atTop = true
+                }
+            }
             load.finish(request, files: result.files, rows: result.rows, modified: result.modified)
         } catch {
             if accepts(request) { load.finish(request, error: error.localizedDescription) }

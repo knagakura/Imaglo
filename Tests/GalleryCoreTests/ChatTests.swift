@@ -51,16 +51,22 @@ import Testing
     for dir in ["a", "z"] {
         try fm.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
     }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
     for (index, name) in ["z/old.png", "direct.jpg", "a/middle.png", "z/new.png"].enumerated() {
         let url = root.appendingPathComponent(name)
         try Data().write(to: url)
-        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(1700000000 + index))],
+        let day = index == 0 ? 0 : 86400
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(1700000000 + day + index))],
                              ofItemAtPath: url.path)
     }
-    let result = try await Library(generatedRoot: root).snapshot(in: root)
+    let result = try await Library(generatedRoot: root, calendar: calendar).snapshot(in: root)
     #expect(result.files.map(\.lastPathComponent) == ["new.png", "middle.png", "direct.jpg", "old.png"])
-    #expect(result.rows.map { $0.images.map(\.lastPathComponent) } == [["new.png","old.png"],["middle.png"],["direct.jpg"]])
+    #expect(result.rows.chats.map { $0.images.map(\.lastPathComponent) } == [["new.png","old.png"],["middle.png"],["direct.jpg"]])
+    #expect(result.rows.days.map { $0.images.map(\.lastPathComponent) } == [["new.png","middle.png","direct.jpg"],["old.png"]])
+    #expect(result.rows.days.flatMap(\.images) == result.files)
     let normal = try await Library().snapshot(in: root)
-    #expect(normal.rows.isEmpty)
+    #expect(normal.rows.chats.isEmpty)
+    #expect(normal.rows.days.flatMap(\.images) == normal.files)
     #expect(normal.files.map(\.lastPathComponent) == ["direct.jpg"])
 }

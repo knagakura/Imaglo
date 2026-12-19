@@ -6,7 +6,7 @@ struct GalleryLoad {
     struct Snapshot {
         let id: UUID
         let files: [URL]
-        let rows: [GalleryRow]
+        let rows: GalleryRows
         let modified: [URL: Date]
 
         func needsUpdate(_ url: URL, since previous: Snapshot?) -> Bool {
@@ -32,7 +32,7 @@ struct GalleryLoad {
         request = UUID()
     }
 
-    mutating func finish(_ id: UUID, files: [URL] = [], rows: [GalleryRow] = [],
+    mutating func finish(_ id: UUID, files: [URL] = [], rows: GalleryRows = GalleryRows(),
                          modified: [URL: Date] = [:], error: String? = nil) {
         guard accepts(id) else { return }
         failure = error

@@ -63,9 +63,12 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         for folder in [first, second] {
             session.openFolder(folder)
             #expect(!session.showsGeneratedImages && session.source == .folder(folder))
-            #expect(session.grouping == nil)
+            #expect(session.availableViews == [.all, .day])
+            session.folderView = .chat
+            #expect(session.folderView == .all)
             for (tab, name) in [(GallerySection.gifs, "sample.gif"), (.videos, "clip.mov")] {
                 session.selectAlbum(tab)
+                #expect(session.availableViews.isEmpty)
                 let request = session.load.request
                 session.selectMediaSource(.combined)
                 #expect(!session.showsSourcePicker && !session.showsGeneratedImages)
@@ -93,7 +96,7 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 64)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         defer { window.contentView = nil }
-        let host = NSHostingView(rootView: GalleryLocations(session: session, rowMode: .constant(false), choose: {}))
+        let host = NSHostingView(rootView: GalleryLocations(session: session, rowMode: .constant(.all), choose: {}))
         window.contentView = host
         @MainActor func labels(_ view: NSView) -> [String] {
             if let picker = view as? NSSegmentedControl {
@@ -130,12 +133,12 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         #expect(session.load.initial && session.recent.folders.isEmpty)
         await session.loadContent(for: session.load.request)
         #expect(session.recent.folders == [generated])
-        session.byChat = true
-        session.rowsAtTop = false
-        session.topRow = .chat(generated)
+        session.folderView = .chat
+        session.chatViewport.atTop = false
+        session.chatViewport.topRow = .chat(generated)
         let previous = session.gridPosition
         session.selectAlbum(.videos)
-        #expect(!session.byChat && session.rowsAtTop && session.topRow == nil)
+        #expect(session.folderView == .all && session.chatViewport.atTop && session.chatViewport.topRow == nil)
         #expect(session.gridPosition !== previous && session.load.initial)
         #expect(session.source == .combined)
         session.selectMediaSource(.folder(downloads))
@@ -157,10 +160,44 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     }
 }
 
+@Test @MainActor func changingRowViewsReusesTheSnapshotAndKeepsSeparatePositions() async throws {
+    try await withSession { session, _ in
+        let generated = session.library.generatedRoot
+        let chat = generated.appendingPathComponent("A", isDirectory: true)
+        try FileManager.default.createDirectory(at: chat, withIntermediateDirectories: false)
+        try Data().write(to: chat.appendingPathComponent("one.png"))
+        session.openFolder(generated)
+        let request = session.load.request
+        await session.loadContent(for: request)
+
+        session.folderView = .day
+        let day = try #require(session.visibleRows(for: .day).first?.id)
+        let dayPosition = try #require(session.rowPositions[day])
+        session.dayViewport.topRow = day
+        session.dayViewport.atTop = false
+        session.folderView = .chat
+        let group = try #require(session.visibleRows(for: .chat).first?.id)
+        let chatPosition = try #require(session.rowPositions[group])
+        #expect(dayPosition !== chatPosition)
+        #expect(session.chatViewport.topRow == nil && session.chatViewport.atTop)
+        session.folderView = .day
+        #expect(session.dayViewport.topRow == day && session.load.request == request)
+
+        session.refresh()
+        await session.loadContent(for: session.load.request)
+        #expect(session.rowPositions[day] === dayPosition)
+        #expect(session.rowPositions[group] === chatPosition)
+        session.openFolder(chat)
+        #expect(session.folderView == .all && session.availableViews == [.all, .day])
+        session.openFolder(generated)
+        #expect(session.folderView == .day)
+    }
+}
+
 @Test @MainActor func refreshingRetainsTheViewportAndCommitsFilesAndRowsTogether() async throws {
     try await withSession { session, _ in
         await session.loadContent(for: session.load.request)
-        let first = try #require(session.visibleRows.first)
+        let first = try #require(session.visibleRows(for: .day).first)
         let position = try #require(session.rowPositions[first.id])
         let before = session.load.displayed?.id
         let folder = try #require(session.files.first).deletingLastPathComponent()
@@ -173,10 +210,10 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         #expect(!session.files.contains(added))
         await session.loadContent(for: request)
         #expect(session.files.contains(added))
-        #expect(session.visibleRows.flatMap(\.images).contains(added))
+        #expect(session.visibleRows(for: .day).flatMap(\.images).contains(added))
         #expect(session.rowPositions[first.id] === position)
         session.selectAlbum(.favorites)
-        #expect(session.visibleRows.isEmpty && session.rowPositions.isEmpty)
+        #expect(session.visibleRows(for: .day).isEmpty && session.rowPositions.isEmpty)
     }
 }
 
