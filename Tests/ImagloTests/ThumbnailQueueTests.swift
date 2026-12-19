@@ -115,6 +115,91 @@ private func testThumbnail() throws -> CGImage {
     }
 }
 
+@Test @MainActor func visibleTilesJoinRunningAndQueuedPrefetchWithoutWaitingBehindIt() async throws {
+    let files = (0..<8).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
+    let decoder = ControlledDecoder()
+    let queue = ThumbnailQueue { await decoder.read($0) }
+    let prefetch = ThumbnailPrefetch(queue: queue)
+    defer { prefetch.cancel(); decoder.releaseAll() }
+    let id = UUID()
+    let image = try testThumbnail()
+    prefetch.update(files[0..<6], snapshotID: id)
+    try await waitFor { decoder.started.count >= 2 }
+    #expect(Set(decoder.started) == Set(files.prefix(2)))
+
+    var delivered = [URL]()
+    for i in [0, 4, 7] {
+        queue.enqueue(ImageRequest(files[i]), snapshotID: id) { result in
+            #expect(result === image)
+            delivered.append(files[i])
+        }
+    }
+    try await waitFor { decoder.started.count == 4 }
+    #expect(Set(decoder.started) == Set([0, 1, 4, 7].map { files[$0] }))
+    prefetch.cancel()
+    for i in [7, 1, 4, 0] { try decoder.finish(files[i], with: image) }
+    try await waitFor { queue.isIdle }
+    #expect(Set(delivered) == Set([0, 4, 7].map { files[$0] }))
+    #expect(decoder.started.count == 4)
+}
+
+@Test @MainActor func lookaheadIsBoundedAndAdvancesWithoutRepeatingTheOverlappingRange() async throws {
+    let files = await Task.detached {
+        let root = URL.temporaryDirectory
+        return (0..<10_000).map { root.appendingPathComponent("\($0).png", isDirectory: false) }
+    }.value
+    let image = try testThumbnail()
+    let queue = ThumbnailQueue(cacheBytes: 1) { _ in image }
+    let prefetch = ThumbnailPrefetch(queue: queue)
+    defer { prefetch.cancel() }
+    let id = UUID()
+    var measured = [Int]()
+    func advance(_ start: Int) {
+        prefetch.updateGrid(files, visible: Array(start..<(start + 100)), offset: CGFloat(start),
+                            horizontal: false, snapshotID: id) { index, _, _ in measured.append(index) }
+    }
+    advance(0)
+    try await waitFor { queue.isIdle }
+    #expect(measured.sorted() == Array(100..<140))
+    advance(5)
+    try await waitFor { queue.isIdle }
+    #expect(measured.sorted() == Array(100..<145))
+    advance(9_898)
+    try await waitFor { queue.isIdle }
+    #expect(measured.sorted().suffix(2) == [9_998, 9_999] && measured.count == 47)
+}
+
+@Test @MainActor func reversingAndRefreshingDiscardStaleLookahead() async throws {
+    let files = (0..<100).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
+    let decoder = ControlledDecoder()
+    let queue = ThumbnailQueue { await decoder.read($0) }
+    let prefetch = ThumbnailPrefetch(queue: queue)
+    defer { prefetch.cancel(); decoder.releaseAll() }
+    let original = UUID()
+    let image = try testThumbnail()
+    prefetch.updateGrid(files, visible: [10, 11, 12, 13], offset: 200, horizontal: false,
+                        snapshotID: original) { _, _, _ in Issue.record("Stale measurement") }
+    try await waitFor { decoder.started.count == 2 }
+    #expect(Set(decoder.started) == Set(files[14...15]))
+    prefetch.updateGrid(files, visible: [8, 9, 10, 11], offset: 100, horizontal: false,
+                        snapshotID: original) { _, _, _ in Issue.record("Measured behind viewport") }
+    for i in [14, 15] { try decoder.finish(files[i], with: image) }
+    try await waitFor { decoder.started.count == 4 }
+    #expect(Set(decoder.started.suffix(2)) == Set(files[6...7]))
+    let refreshed = UUID()
+    prefetch.update(files[7...7], snapshotID: refreshed)
+    try decoder.finish(files[6], with: image)
+    try decoder.finish(files[7], with: image)
+    try await waitFor { decoder.started.count == 5 }
+    #expect(decoder.started.last == files[7])
+    let replacement = try testThumbnail()
+    try decoder.finish(files[7], with: replacement)
+    try await waitFor { queue.isIdle }
+    var hit: CGImage?
+    queue.enqueue(ImageRequest(files[7]), snapshotID: refreshed) { hit = $0 }
+    #expect(hit === replacement && queue.isIdle)
+}
+
 @Test @MainActor func thumbnailQueueCancelsBothQueuedAndRunningJobs() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let requests = (0..<6).map { ImageRequest(root.appendingPathComponent("\($0).png")) }

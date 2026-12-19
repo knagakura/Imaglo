@@ -238,7 +238,11 @@ private struct GalleryBrowser: View {
                         .padding(.horizontal, 12)
                         .containerRelativeFrame(.horizontal, alignment: .leading)
                     }
-                }.scrollTargetLayout().padding(.top, 4)
+                }.scrollTargetLayout()
+                .modifier(RowPrefetch(rows: visibleRows, folder: folder, library: session.library,
+                                      book: book, size: size, marks: session.catalog.marks, matches: session.matches,
+                                      snapshotID: preview == nil ? session.load.displayed?.id : nil))
+                .padding(.top, 4)
                 .onGeometryChange(for: Bool.self) { geometry in
                     geometry.frame(in: .scrollView(axis: .vertical)).minY >= -1
                 } action: { position.atTop = $0 }

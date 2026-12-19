@@ -54,7 +54,7 @@ struct CollectionGrid: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Source) {
-        coordinator.cancelPendingLayout()
+        coordinator.stop()
         if (scroll as? RestoringScrollView)?.restore == nil {
             coordinator.model.position.point = scroll.contentView.bounds.origin
         }
@@ -71,12 +71,18 @@ struct CollectionGrid: NSViewRepresentable {
     @MainActor final class Source: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
         var model: CollectionGrid
         private var retained = [URL: CGImage]()
+        private let prefetch = ThumbnailPrefetch()
+        private var pendingPrefetch: Task<Void, Never>?
+        private var stopped = false
         init(_ model: CollectionGrid) { self.model = model }
 
         func update(_ next: CollectionGrid, in scroll: NSScrollView) {
             guard let grid = scroll.documentView as? GalleryCollectionView else { return }
             let previous = model
             let filesChanged = previous.files != next.files
+            let resetPrefetch = filesChanged || previous.snapshot?.id != next.snapshot?.id ||
+                previous.allowsPlayback != next.allowsPlayback || previous.size != next.size || previous.square != next.square
+            if resetPrefetch { prefetch.cancel() }
             if filesChanged || (previous.canReorder && !next.canReorder) { grid.endReorder() }
             if let snapshot = next.snapshot, snapshot.id != previous.snapshot?.id {
                 refreshThumbnails(in: grid, for: snapshot)
@@ -87,6 +93,7 @@ struct CollectionGrid: NSViewRepresentable {
                 replaceFiles(in: grid, previous: previous.files)
             }
             next.updateLayout(from: previous, in: grid)
+            if resetPrefetch { schedulePrefetch(in: grid) }
             if previous.allowsPlayback != next.allowsPlayback {
                 for case let tile as Tile in grid.visibleItems() { tile.setAnimation(next.allowsPlayback) }
             }
@@ -140,27 +147,54 @@ struct CollectionGrid: NSViewRepresentable {
         var ratios = [URL: CGFloat]()
         private var pendingLayout: Task<Void, Never>?
 
-        func cancelPendingLayout() {
+        func stop() {
+            stopped = true
             pendingLayout?.cancel()
             pendingLayout = nil
+            pendingPrefetch?.cancel()
+            pendingPrefetch = nil
+            prefetch.cancel()
+        }
+
+        // AppKit binds and releases several tiles in a single layout pass. Sample
+        // the finished viewport once, not on every pixel of a trackpad gesture.
+        private func schedulePrefetch(in grid: NSCollectionView) {
+            guard !stopped, pendingPrefetch == nil, model.snapshot != nil, model.allowsPlayback else { return }
+            pendingPrefetch = Task { [weak self, weak grid] in
+                guard let self, !Task.isCancelled else { return }
+                pendingPrefetch = nil
+                guard let grid, let scroll = grid.enclosingScrollView,
+                      let id = model.snapshot?.id, model.allowsPlayback else { return }
+                let origin = scroll.contentView.bounds.origin
+                let visible = grid.indexPathsForVisibleItems().map(\.item)
+                prefetch.updateGrid(model.files, visible: visible, offset: model.horizontal ? origin.x : origin.y,
+                                    horizontal: model.horizontal, snapshotID: id) { [weak self, weak grid] slot, url, ratio in
+                    guard let self, let grid, model.snapshot?.id == id, !model.square,
+                          model.files.indices.contains(slot), model.files[slot] == url else { return }
+                    measure(url, ratio: ratio, slot: slot, in: grid)
+                }
+            }
         }
 
         private func measurement(for tile: Tile, in grid: NSCollectionView, slot: Int? = nil) -> (URL, CGFloat) -> Void {
             { [weak self, weak grid, weak tile] url, ratio in
                 guard let self, let grid, let tile, tile.url == url else { return }
-                let previous = ratios.updateValue(ratio, forKey: url) ?? 1
-                guard !model.square, ratio != previous else { return }
-                if let layout = grid.collectionViewLayout as? MasonryLayout {
-                    // A cache hit can arrive before AppKit attaches the new tile to its slot.
-                    if let index = slot ?? grid.indexPath(for: tile)?.item,
-                       model.files.indices.contains(index), model.files[index] == url {
-                        layout.measure(ratio, at: index)
-                    } else {
-                        layout.resetFiles()
-                    }
-                }
-                scheduleLayout(in: grid)
+                measure(url, ratio: ratio, slot: slot ?? grid.indexPath(for: tile)?.item, in: grid)
             }
+        }
+
+        private func measure(_ url: URL, ratio: CGFloat, slot: Int?, in grid: NSCollectionView) {
+            let previous = ratios.updateValue(ratio, forKey: url) ?? 1
+            guard !model.square, ratio != previous else { return }
+            if let layout = grid.collectionViewLayout as? MasonryLayout {
+                // A cache hit can arrive before AppKit attaches the new tile to its slot.
+                if let slot, model.files.indices.contains(slot), model.files[slot] == url {
+                    layout.measure(ratio, at: slot)
+                } else {
+                    layout.resetFiles()
+                }
+            }
+            scheduleLayout(in: grid)
         }
 
         private func scheduleLayout(in grid: NSCollectionView) {
@@ -216,6 +250,7 @@ struct CollectionGrid: NSViewRepresentable {
             let tile = grid.makeItem(withIdentifier: Tile.key, for: indexPath) as! Tile
             let url = model.files[indexPath.item]
             bind(tile, at: indexPath.item, in: grid, thumbnail: retained.removeValue(forKey: url))
+            schedulePrefetch(in: grid)
             return tile
         }
 
@@ -229,6 +264,7 @@ struct CollectionGrid: NSViewRepresentable {
         func collectionView(_ grid: NSCollectionView, didEndDisplaying item: NSCollectionViewItem,
                             forRepresentedObjectAt indexPath: IndexPath) {
             (item as? Tile)?.clear()
+            schedulePrefetch(in: grid)
         }
     }
 }

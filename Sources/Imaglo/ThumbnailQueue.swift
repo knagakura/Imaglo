@@ -5,11 +5,26 @@ import QuickLookThumbnailing
 @MainActor final class ThumbnailQueue {
     static let shared = ThumbnailQueue()
     private static let limit = 4
+    private static let speculativeLimit = 2
 
-    private struct Job {
+    private struct Client {
         let request: ImageRequest
-        let snapshotID: UUID?
+        let prefetch: Bool
         let deliver: (CGImage?) -> Void
+    }
+
+    // Once a tile joins a speculative read, dropping the prefetch must not cancel the tile.
+    private final class Job {
+        let url: URL
+        let snapshotID: UUID?
+        var clients: [Client]
+        var speculative: Bool { clients.allSatisfy(\.prefetch) }
+
+        init(_ client: Client, snapshotID: UUID?) {
+            url = client.request.url
+            self.snapshotID = snapshotID
+            clients = [client]
+        }
     }
 
     private final class Cached {
@@ -25,7 +40,8 @@ import QuickLookThumbnailing
     private let cache = NSCache<NSURL, Cached>()
     private let decode: @Sendable (URL) async -> CGImage?
     private var pending: [Job] = []
-    private var running: [URL: (request: ImageRequest, task: Task<Void, Never>)] = [:]
+    private var pendingByURL: [URL: [Job]] = [:]
+    private var running: [URL: (job: Job, task: Task<Void, Never>)] = [:]
 
     var isIdle: Bool { running.isEmpty && pending.isEmpty }
 
@@ -36,34 +52,67 @@ import QuickLookThumbnailing
         cache.countLimit = 192
     }
 
-    func enqueue(_ request: ImageRequest, snapshotID: UUID? = nil, deliver: @escaping (CGImage?) -> Void) {
-        let job = Job(request: request, snapshotID: snapshotID, deliver: deliver)
-        if deliverCached(job) { return }
-        pending.append(job)
-        start()
+    func cached(_ url: URL, snapshotID: UUID) -> CGImage? {
+        guard let entry = cache.object(forKey: url as NSURL), entry.snapshotID == snapshotID else { return nil }
+        return entry.image
     }
 
-    // A successful refresh replaces the snapshot, including in albums without file dates.
-    private func deliverCached(_ job: Job) -> Bool {
-        guard let id = job.snapshotID, let entry = cache.object(forKey: job.request.url as NSURL),
-              entry.snapshotID == id else { return false }
-        job.deliver(entry.image)
-        return true
+    func enqueue(_ request: ImageRequest, snapshotID: UUID? = nil, prefetch: Bool = false,
+                 deliver: @escaping (CGImage?) -> Void) {
+        let url = request.url
+        let client = Client(request: request, prefetch: prefetch, deliver: deliver)
+        if let id = snapshotID {
+            if let image = cached(url, snapshotID: id) {
+                deliver(image)
+                return
+            }
+            if let active = running[url], active.job.snapshotID == id, !active.task.isCancelled {
+                active.job.clients.append(client)
+                return
+            }
+            if let job = pendingByURL[url]?.first(where: { $0.snapshotID == id }) {
+                job.clients.append(client)
+                if !prefetch { start() }
+                return
+            }
+        }
+        let job = Job(client, snapshotID: snapshotID)
+        pending.append(job)
+        pendingByURL[url, default: []].append(job)
+        if !prefetch || running.count < Self.speculativeLimit { start() }
     }
 
     func cancel(_ request: ImageRequest) {
-        pending.removeAll { $0.request == request }
-        if let active = running[request.url], active.request == request { active.task.cancel() }
+        if let active = running[request.url] {
+            active.job.clients.removeAll { $0.request == request }
+            if active.job.clients.isEmpty { active.task.cancel() }
+        }
+        guard let waiting = pendingByURL[request.url] else { return }
+        for job in waiting {
+            job.clients.removeAll { $0.request == request }
+            if job.clients.isEmpty, let index = pending.firstIndex(where: { $0 === job }) {
+                _ = dequeue(at: index)
+            }
+        }
+    }
+
+    private func dequeue(at index: Int) -> Job {
+        let job = pending.remove(at: index)
+        pendingByURL[job.url]?.removeAll { $0 === job }
+        if pendingByURL[job.url]?.isEmpty == true { pendingByURL[job.url] = nil }
+        return job
     }
 
     private func start() {
-        while running.count < Self.limit,
-              let index = pending.firstIndex(where: { running[$0.request.url] == nil }) {
-            let job = pending.remove(at: index)
-            // Another grid may have finished the same request while this one was waiting.
-            if deliverCached(job) { continue }
-            let url = job.request.url
-            let task = Task { [weak self, decode] in
+        while running.count < Self.limit {
+            // Keep two slots available for tiles even if the decoder ignores cancellation.
+            let visible = pending.firstIndex { !$0.speculative && running[$0.url] == nil }
+            let warm = running.count < Self.speculativeLimit
+                ? pending.firstIndex { running[$0.url] == nil } : nil
+            guard let index = visible ?? warm else { return }
+            let job = dequeue(at: index)
+            let url = job.url
+            let task = Task(priority: job.speculative ? .utility : .userInitiated) { [weak self, decode] in
                 // A decoder may complete successfully after cancellation. Keep its
                 // slot until it returns, but never deliver the cancelled result.
                 let image = Task.isCancelled ? nil : await decode(url)
@@ -76,11 +125,11 @@ import QuickLookThumbnailing
                             cache.setObject(Cached(image, snapshotID: id), forKey: url as NSURL, cost: cost)
                         }
                     }
-                    job.deliver(image)
+                    for client in job.clients { client.deliver(image) }
                 }
                 start()
             }
-            running[url] = (job.request, task)
+            running[url] = (job, task)
         }
     }
 

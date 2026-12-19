@@ -173,7 +173,9 @@ flowchart TD
 
 [**CollectionGrid**](Sources/Imaglo/CollectionGrid.swift) connects SwiftUI to AppKit. [Input](Sources/Imaglo/GalleryCollectionView.swift) and [layout](Sources/Imaglo/GridLayout.swift) are separate from [tile rendering](Sources/Imaglo/Tile.swift). The shared [thumbnail queue](Sources/Imaglo/ThumbnailQueue.swift) runs up to four reads at once, never two for the same URL. Reusing a tile cancels its request, so a late result cannot overwrite the next image. The preview reads the original file independently.
 
-Scrolling back can reuse decoded thumbnails from the same gallery snapshot. The in-memory cache targets 96 MiB and 192 entries. macOS can evict entries earlier under memory pressure. A successful refresh starts a new snapshot, so even files replaced at the same path get a fresh read when requested.
+[**ThumbnailPrefetch**](Sources/Imaglo/ThumbnailPrefetch.swift) looks roughly one viewport ahead in the direction of travel, up to 40 thumbnails in the main grid. Masonry can use their aspect ratios before the tiles appear. [**RowPrefetch**](Sources/Imaglo/RowPrefetch.swift) prepares the first few images of upcoming days or chats, while each horizontal row handles its own side scrolling. Only two of the four read slots can start speculative work. Visible tiles take priority and can join a read already in progress.
+
+Looking ahead and scrolling back share one in-memory cache targeting 96 MiB and 192 entries. macOS can evict entries earlier under memory pressure. A successful refresh starts a new snapshot, so even files replaced at the same path get a fresh read when requested.
 
 ### What gets saved
 

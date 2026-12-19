@@ -55,6 +55,17 @@ final class OrderBook {
         return list
     }
 
+    // Looking ahead must not create or replace an editable list while a drop is being saved.
+    func orderedForPrefetch(_ files: [URL], scope: String, sort: GallerySort) async -> [URL] {
+        switch sort {
+        case .newest: return files
+        case .name: return await GalleryQuery.byName(files)
+        case .manual:
+            if let list = lists[scope], list.newest == files { return list.manual }
+            return await store.restore(files, scope: scope)
+        }
+    }
+
     func move(_ visible: [URL], in list: ImageOrder, undo: UndoManager?) {
         // Hidden images keep their slots even when all the visible images move.
         let next = ManualOrder.replacingVisible(in: list.manual, with: visible)
