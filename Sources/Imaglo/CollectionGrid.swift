@@ -102,7 +102,7 @@ struct CollectionGrid: NSViewRepresentable {
             for case let tile as Tile in grid.visibleItems() {
                 guard let url = tile.url,
                       tile.thumbnail == nil || snapshot.needsUpdate(url, since: model.snapshot) else { continue }
-                tile.refresh(measured: measurement(for: tile, in: grid))
+                tile.refresh(snapshotID: snapshot.id, measured: measurement(for: tile, in: grid))
             }
         }
 
@@ -121,7 +121,7 @@ struct CollectionGrid: NSViewRepresentable {
                 for tile in visible {
                     guard let path = grid.indexPath(for: tile), model.files.indices.contains(path.item) else { continue }
                     let url = model.files[path.item]
-                    if tile.url != url { bind(tile, url: url, in: grid, thumbnail: decoded[url]) }
+                    if tile.url != url { bind(tile, at: path.item, in: grid, thumbnail: decoded[url]) }
                 }
                 if !model.square {
                     grid.collectionViewLayout?.invalidateLayout()
@@ -145,14 +145,14 @@ struct CollectionGrid: NSViewRepresentable {
             pendingLayout = nil
         }
 
-        private func measurement(for tile: Tile, in grid: NSCollectionView) -> (URL, CGFloat) -> Void {
+        private func measurement(for tile: Tile, in grid: NSCollectionView, slot: Int? = nil) -> (URL, CGFloat) -> Void {
             { [weak self, weak grid, weak tile] url, ratio in
                 guard let self, let grid, let tile, tile.url == url else { return }
                 let previous = ratios.updateValue(ratio, forKey: url) ?? 1
                 guard !model.square, ratio != previous else { return }
                 if let layout = grid.collectionViewLayout as? MasonryLayout {
-                    // The tile may have changed slots while its thumbnail was loading.
-                    if let index = grid.indexPath(for: tile)?.item,
+                    // A cache hit can arrive before AppKit attaches the new tile to its slot.
+                    if let index = slot ?? grid.indexPath(for: tile)?.item,
                        model.files.indices.contains(index), model.files[index] == url {
                         layout.measure(ratio, at: index)
                     } else {
@@ -215,13 +215,14 @@ struct CollectionGrid: NSViewRepresentable {
         func collectionView(_ grid: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
             let tile = grid.makeItem(withIdentifier: Tile.key, for: indexPath) as! Tile
             let url = model.files[indexPath.item]
-            bind(tile, url: url, in: grid, thumbnail: retained.removeValue(forKey: url))
+            bind(tile, at: indexPath.item, in: grid, thumbnail: retained.removeValue(forKey: url))
             return tile
         }
 
-        private func bind(_ tile: Tile, url: URL, in grid: NSCollectionView, thumbnail: CGImage? = nil) {
+        private func bind(_ tile: Tile, at index: Int, in grid: NSCollectionView, thumbnail: CGImage?) {
+            let url = model.files[index]
             tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.allowsPlayback,
-                      measured: measurement(for: tile, in: grid))
+                      snapshotID: model.snapshot?.id, measured: measurement(for: tile, in: grid, slot: index))
             tile.setFlags(model.actions.marks.flags[url] ?? [])
         }
 

@@ -8,22 +8,47 @@ import QuickLookThumbnailing
 
     private struct Job {
         let request: ImageRequest
+        let snapshotID: UUID?
         let deliver: (CGImage?) -> Void
     }
 
+    private final class Cached {
+        let snapshotID: UUID
+        let image: CGImage
+
+        init(_ image: CGImage, snapshotID: UUID) {
+            self.snapshotID = snapshotID
+            self.image = image
+        }
+    }
+
+    private let cache = NSCache<NSURL, Cached>()
     private let decode: @Sendable (URL) async -> CGImage?
     private var pending: [Job] = []
     private var running: [URL: (request: ImageRequest, task: Task<Void, Never>)] = [:]
 
     var isIdle: Bool { running.isEmpty && pending.isEmpty }
 
-    init(decode: @escaping @Sendable (URL) async -> CGImage? = ThumbnailQueue.thumbnail) {
+    init(cacheBytes: Int = 96 * 1024 * 1024,
+         decode: @escaping @Sendable (URL) async -> CGImage? = ThumbnailQueue.thumbnail) {
         self.decode = decode
+        cache.totalCostLimit = cacheBytes
+        cache.countLimit = 192
     }
 
-    func enqueue(_ request: ImageRequest, deliver: @escaping (CGImage?) -> Void) {
-        pending.append(Job(request: request, deliver: deliver))
+    func enqueue(_ request: ImageRequest, snapshotID: UUID? = nil, deliver: @escaping (CGImage?) -> Void) {
+        let job = Job(request: request, snapshotID: snapshotID, deliver: deliver)
+        if deliverCached(job) { return }
+        pending.append(job)
         start()
+    }
+
+    // A successful refresh replaces the snapshot, including in albums without file dates.
+    private func deliverCached(_ job: Job) -> Bool {
+        guard let id = job.snapshotID, let entry = cache.object(forKey: job.request.url as NSURL),
+              entry.snapshotID == id else { return false }
+        job.deliver(entry.image)
+        return true
     }
 
     func cancel(_ request: ImageRequest) {
@@ -35,6 +60,8 @@ import QuickLookThumbnailing
         while running.count < Self.limit,
               let index = pending.firstIndex(where: { running[$0.request.url] == nil }) {
             let job = pending.remove(at: index)
+            // Another grid may have finished the same request while this one was waiting.
+            if deliverCached(job) { continue }
             let url = job.request.url
             let task = Task { [weak self, decode] in
                 // A decoder may complete successfully after cancellation. Keep its
@@ -42,7 +69,15 @@ import QuickLookThumbnailing
                 let image = Task.isCancelled ? nil : await decode(url)
                 guard let self else { return }
                 running[url] = nil
-                if !Task.isCancelled { job.deliver(image) }
+                if !Task.isCancelled {
+                    if let image, let id = job.snapshotID {
+                        let cost = image.bytesPerRow * image.height
+                        if cost <= cache.totalCostLimit {
+                            cache.setObject(Cached(image, snapshotID: id), forKey: url as NSURL, cost: cost)
+                        }
+                    }
+                    job.deliver(image)
+                }
                 start()
             }
             running[url] = (job.request, task)

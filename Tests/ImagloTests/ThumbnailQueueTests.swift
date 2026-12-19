@@ -38,6 +38,83 @@ private func waitFor(_ ready: () -> Bool) async throws {
     try #require(ready())
 }
 
+private func testThumbnail() throws -> CGImage {
+    let canvas = try #require(CGContext(data: nil, width: 40, height: 80, bitsPerComponent: 8,
+        bytesPerRow: 160, space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    return try #require(canvas.makeImage())
+}
+
+@Test @MainActor func simultaneousGridsAndReusedTilesShareOnlyTheCurrentSnapshot() async throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    let decoder = ControlledDecoder()
+    let queue = ThumbnailQueue { await decoder.read($0) }
+    let first = Tile(thumbnails: queue)
+    let second = Tile(thumbnails: queue)
+    defer {
+        first.clear()
+        second.clear()
+        decoder.releaseAll()
+    }
+    let id = UUID()
+    let image = try testThumbnail()
+    var ratios = [CGFloat]()
+    first.show(url, square: false, snapshotID: id) { _, ratio in ratios.append(ratio) }
+    second.show(url, square: false, snapshotID: id) { _, ratio in ratios.append(ratio) }
+    try await waitFor { decoder.started == [url] }
+    try decoder.finish(url, with: image)
+    try await waitFor { queue.isIdle }
+    #expect(first.thumbnail === image && second.thumbnail === image)
+    first.prepareForReuse()
+    first.show(url, square: false, snapshotID: id) { _, ratio in ratios.append(ratio) }
+    #expect(first.thumbnail === image && ratios == [2, 2, 2])
+    #expect(decoder.started == [url])
+
+    let refreshed = UUID()
+    first.refresh(snapshotID: refreshed) { _, ratio in ratios.append(ratio) }
+    #expect(first.thumbnail == nil)
+    try await waitFor { decoder.started.count == 2 }
+    let replacement = try testThumbnail()
+    try decoder.finish(url, with: replacement)
+    try await waitFor { queue.isIdle }
+    second.prepareForReuse()
+    second.show(url, square: false, snapshotID: refreshed) { _, ratio in ratios.append(ratio) }
+    #expect(first.thumbnail === replacement && second.thumbnail === replacement)
+    #expect(decoder.started.count == 2 && ratios.count == 5)
+}
+
+@Test @MainActor func cancelledFailedAndOversizedThumbnailsAreNeverReused() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    let id = UUID()
+    let decoder = ControlledDecoder()
+    defer { decoder.releaseAll() }
+    let queue = ThumbnailQueue { await decoder.read($0) }
+    let request = ImageRequest(url)
+    let image = try testThumbnail()
+    queue.enqueue(request, snapshotID: id) { _ in Issue.record("Cancelled request delivered") }
+    try await waitFor { decoder.started.count == 1 }
+    queue.cancel(request)
+    try decoder.finish(url, with: image)
+    try await waitFor { queue.isIdle }
+    queue.enqueue(ImageRequest(url), snapshotID: id) { result in #expect(result == nil) }
+    try await waitFor { decoder.started.count == 2 }
+    try decoder.finish(url)
+    try await waitFor { queue.isIdle }
+    queue.enqueue(ImageRequest(url), snapshotID: id) { result in #expect(result === image) }
+    try await waitFor { decoder.started.count == 3 }
+    try decoder.finish(url, with: image)
+    try await waitFor { queue.isIdle }
+
+    let tiny = ThumbnailQueue(cacheBytes: 1024) { await decoder.read($0) }
+    for expected in 4...5 {
+        tiny.enqueue(ImageRequest(url), snapshotID: id) { result in #expect(result === image) }
+        try await waitFor { decoder.started.count == expected }
+        try decoder.finish(url, with: image)
+        try await waitFor { tiny.isIdle }
+    }
+}
+
 @Test @MainActor func thumbnailQueueCancelsBothQueuedAndRunningJobs() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let requests = (0..<6).map { ImageRequest(root.appendingPathComponent("\($0).png")) }
@@ -72,10 +149,7 @@ private func waitFor(_ ready: () -> Bool) async throws {
         tile.clear()
         decoder.releaseAll()
     }
-    let canvas = try #require(CGContext(data: nil, width: 40, height: 80, bitsPerComponent: 8,
-        bytesPerRow: 160, space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    let image = try #require(canvas.makeImage())
+    let image = try testThumbnail()
     var measured: [URL] = []
     tile.show(old, square: false) { url, _ in measured.append(url) }
     try await waitFor { decoder.started == [old] }

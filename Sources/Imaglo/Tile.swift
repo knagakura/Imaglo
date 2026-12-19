@@ -127,7 +127,7 @@ final class Tile: NSCollectionViewItem {
     }
 
     func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, animate: Bool = true,
-              measured: @escaping (URL, CGFloat) -> Void) {
+              snapshotID: UUID? = nil, measured: @escaping (URL, CGFloat) -> Void) {
         _ = view
         clear()
         self.square = square
@@ -135,24 +135,25 @@ final class Tile: NSCollectionViewItem {
         isVideo = FolderMedia.videos.includes(url)
         surface.setAccessibilityLabel(url.lastPathComponent)
         surface.toolTip = url.lastPathComponent
-        beginRequest(url, retained: thumbnail, measured: measured)
+        beginRequest(url, retained: thumbnail, snapshotID: snapshotID, measured: measured)
     }
 
-    func refresh(measured: @escaping (URL, CGFloat) -> Void) {
+    func refresh(snapshotID: UUID? = nil, measured: @escaping (URL, CGFloat) -> Void) {
         guard let url else { return }
         // Keep the old layer visible, but don't offer stale pixels to a reordered slot.
         endRequest()
-        beginRequest(url, retained: nil, measured: measured)
+        beginRequest(url, retained: nil, snapshotID: snapshotID, measured: measured)
     }
 
-    private func beginRequest(_ url: URL, retained: CGImage?, measured: @escaping (URL, CGFloat) -> Void) {
+    private func beginRequest(_ url: URL, retained: CGImage?, snapshotID: UUID?,
+                              measured: @escaping (URL, CGFloat) -> Void) {
         let request = ImageRequest(url)
         current = request
         if let retained {
             display(retained)
             return
         }
-        thumbnails.enqueue(request) { [weak self] image in
+        thumbnails.enqueue(request, snapshotID: snapshotID) { [weak self] image in
             guard let self, accepts(request) else { return }
             display(image)
             if let image { measured(url, CGFloat(image.height) / CGFloat(image.width)) }
