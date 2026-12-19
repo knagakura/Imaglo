@@ -26,13 +26,16 @@ struct GalleryLocations: View {
                 }
             }
         )) {
-            if folder == nil { Text("場所").tag(Location.folder(nil)) }
-            Text("Downloads").tag(Location.folder(library.downloadsRoot))
-            Text("生成画像").tag(Location.folder(library.generatedRoot))
-            if let folder, library.grouping(in: folder) == nil {
-                Text(folder.lastPathComponent).tag(Location.folder(folder))
+            if let folder, !session.showsGeneratedImages {
+                Text(verbatim: folder.lastPathComponent).tag(Location.folder(folder))
+            } else {
+                if folder == nil { Text("場所").tag(Location.folder(nil)) }
+                Text("Downloads").tag(Location.folder(library.downloadsRoot))
+                if session.showsGeneratedImages {
+                    Text("生成画像").tag(Location.folder(library.generatedRoot))
+                }
             }
-            ForEach(GallerySection.allCases.dropFirst(), id: \.self) { album in
+            ForEach(session.albums, id: \.self) { album in
                 if !compact || album.media != nil || album == section {
                     Text(album.rawValue).tag(Location.album(album))
                 }

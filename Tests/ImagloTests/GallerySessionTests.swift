@@ -1,5 +1,5 @@
 import GalleryCore
-import Foundation
+import SwiftUI
 import Testing
 @testable import Imaglo
 
@@ -22,6 +22,101 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
                                  catalog: GalleryCatalog(store: store),
                                  recent: RecentFolders(defaults: defaults))
     try await test(session, store)
+}
+
+@Test @MainActor func onlyTheTwoLibraryRootsOfferCombinedMediaAndGeneratedImages() async throws {
+    try await withSession { original, _ in
+        let library = original.library
+        let start = GallerySession(folder: nil, library: library, catalog: original.catalog, recent: original.recent)
+        #expect(!start.showsGeneratedImages && !start.showsSourcePicker)
+        #expect(!start.albums.contains(.gifs) && !start.albums.contains(.videos))
+        for root in [library.downloadsRoot, library.generatedRoot] {
+            let session = GallerySession(folder: root, library: library, catalog: original.catalog, recent: original.recent)
+            #expect(session.showsGeneratedImages && session.source == .folder(root))
+            session.selectAlbum(.videos)
+            #expect(session.showsGeneratedImages && session.showsSourcePicker)
+            #expect(session.source == .combined && session.orderScope == "videos:combined")
+            session.selectMediaSource(.folder(library.generatedRoot))
+            #expect(session.orderScope == "videos:" + library.generatedRoot.path)
+            session.selectAlbum(.gifs)
+            #expect(session.source == .combined)
+            session.selectAlbum(.favorites)
+            #expect(session.source == nil && !session.showsSourcePicker)
+        }
+    }
+}
+
+@Test @MainActor func ordinaryMediaFollowsTheOpenFolderWithoutChangingLibraryPreferences() async throws {
+    try await withSession { session, _ in
+        let library = session.library
+        let first = library.downloadsRoot.appendingPathComponent("Pictures", isDirectory: true)
+        let second = first.appendingPathComponent("Downloads", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        for root in [first, second, library.downloadsRoot, library.generatedRoot] {
+            for name in ["sample.gif", "clip.mov", "photo.png"] {
+                try Data().write(to: root.appendingPathComponent(name))
+            }
+        }
+        session.selectAlbum(.gifs)
+        session.selectMediaSource(.folder(library.generatedRoot))
+        let stale = session.load.request
+        for folder in [first, second] {
+            session.openFolder(folder)
+            #expect(!session.showsGeneratedImages && session.source == .folder(folder))
+            #expect(session.grouping == nil)
+            for (tab, name) in [(GallerySection.gifs, "sample.gif"), (.videos, "clip.mov")] {
+                session.selectAlbum(tab)
+                let request = session.load.request
+                session.selectMediaSource(.combined)
+                #expect(!session.showsSourcePicker && !session.showsGeneratedImages)
+                #expect(session.load.request == request && session.source == .folder(folder))
+                #expect(session.orderScope == tab.orderScope(folder: folder))
+                await session.loadContent(for: request)
+                await session.loadContent(for: stale)
+                let expected = folder.appendingPathComponent(name).resolvingSymlinksInPath()
+                #expect(session.files.map { $0.resolvingSymlinksInPath() } == [expected])
+            }
+        }
+        session.openFolder(library.downloadsRoot)
+        session.selectAlbum(.gifs)
+        #expect(session.showsSourcePicker && session.source == .folder(library.generatedRoot))
+        session.selectAlbum(.videos)
+        #expect(session.source == .combined)
+    }
+}
+
+@Test @MainActor func locationTabsReplaceDownloadsWhenStartingInAnOrdinaryFolder() async throws {
+    _ = NSApplication.shared
+    try await withSession { original, _ in
+        let root = original.library.downloadsRoot.appendingPathComponent("Pictures", isDirectory: true)
+        let session = GallerySession(folder: root, library: original.library, catalog: original.catalog, recent: original.recent)
+        let frame = NSRect(x: 0, y: 0, width: 1280, height: 64)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        let host = NSHostingView(rootView: GalleryLocations(session: session, rowMode: .constant(false), choose: {}))
+        window.contentView = host
+        @MainActor func labels(_ view: NSView) -> [String] {
+            if let picker = view as? NSSegmentedControl {
+                return (0..<picker.segmentCount).compactMap { picker.label(forSegment: $0) }
+            }
+            return view.subviews.flatMap { labels($0) }
+        }
+        @MainActor func check(_ prefix: [String]) async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                if labels(host).starts(with: prefix) { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(labels(host).starts(with: prefix))
+        }
+        try await check(["Pictures", "GIF", "動画"])
+        session.selectAlbum(.gifs)
+        try await check(["Pictures", "GIF", "動画"])
+        session.openFolder(original.library.downloadsRoot)
+        try await check(["Downloads", "生成画像", "GIF", "動画"])
+        #expect(!window.isVisible)
+    }
 }
 
 @Test @MainActor func changingLocationDropsStaleRequestsAndKeepsIndependentMediaSources() async throws {

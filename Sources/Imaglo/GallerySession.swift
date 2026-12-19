@@ -36,7 +36,17 @@ final class GallerySession {
         self.recent = recent
     }
 
-    var source: MediaSource? { section.source(browsing: folder, choices: mediaSources) }
+    // The open folder remains the context when browsing a media tab or album.
+    var showsGeneratedImages: Bool { library.grouping(in: folder) != nil }
+    var showsSourcePicker: Bool { section.hasSourcePicker && showsGeneratedImages }
+    var albums: [GallerySection] {
+        GallerySection.allCases.dropFirst().filter { folder != nil || $0.media == nil }
+    }
+    var source: MediaSource? {
+        guard section.media != nil else { return nil }
+        if showsSourcePicker { return mediaSources[section] ?? .combined }
+        return folder.map(MediaSource.folder)
+    }
     var orderScope: String { section.orderScope(folder: source?.folderURL) }
     var grouping: RowGrouping? { section == .folder ? library.grouping(in: folder) : nil }
     var showsStart: Bool { section == .folder && (folder == nil || (load.initial && load.failure != nil)) }
@@ -82,12 +92,12 @@ final class GallerySession {
     }
 
     func selectAlbum(_ album: GallerySection) {
-        guard album != .folder, section != album else { return }
+        guard albums.contains(album), section != album else { return }
         changeLocation(to: album)
     }
 
     func selectMediaSource(_ next: MediaSource) {
-        guard section.hasSourcePicker, source != next else { return }
+        guard showsSourcePicker, source != next else { return }
         mediaSources[section] = next
         changeLocation(to: section)
     }

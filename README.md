@@ -92,13 +92,15 @@ To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in
 
 Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
 
-**Downloads** opens **By Date** (`日付別`) with one horizontal row per local calendar day, newest first. Imaglo uses the file's creation date, falling back to its modification date. Switch to **All** (`一覧`) for a single grid. Imaglo remembers your choice.
+**Open any folder** and its name becomes the first tab. **GIF** and **Videos** (`動画`) show only files directly inside that folder. Use <kbd>⌘O</kbd> or the recent folders menu to change folders.
+
+**Downloads** and **Generated Images** appear together only when you open one of those two folders. Downloads opens **By Date** (`日付別`) with one horizontal row per local calendar day, newest first. Imaglo uses the file's creation date, falling back to its modification date. Switch to **All** (`一覧`) for a single grid. Imaglo remembers your choice.
 
 **Generated Images** (`生成画像`) adds a view for `~/.codex/generated_images`. Browse everything together or switch to **By Chat** (`チャット別`) for one horizontal row per conversation.
 
 In both row views, images share a height and keep their natural proportions unless square cropping is on. Each row keeps its own order, independent of the combined gallery.
 
-**GIF** and **Videos** (`動画`) bring together matching files from Downloads and Generated Images, regardless of which tab you visited last. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its source for the life of the window. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
+When browsing **Downloads** or **Generated Images**, the GIF and Videos tabs combine both locations by default. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its choice for the life of the window. Opening an ordinary folder temporarily overrides both choices. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
 GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
 

@@ -31,11 +31,6 @@ enum GallerySection: String, CaseIterable {
 
     var hasSourcePicker: Bool { self == .gifs || self == .videos }
 
-    func source(browsing folder: URL?, choices: [GallerySection: MediaSource]) -> MediaSource? {
-        if hasSourcePicker { return choices[self] ?? .combined }
-        return self == .folder ? folder.map(MediaSource.folder) : nil
-    }
-
     func orderScope(folder: URL?) -> String {
         let path = folder?.path ?? ""
         switch self {

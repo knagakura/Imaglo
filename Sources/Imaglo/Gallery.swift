@@ -179,7 +179,7 @@ private struct GalleryBrowser: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(title)
         .toolbar {
-            if session.section.hasSourcePicker { MediaSourceMenu(session: session).disabled(session.shuffle != nil) }
+            if session.showsSourcePicker { MediaSourceMenu(session: session).disabled(session.shuffle != nil) }
             Button("フォルダを開く", systemImage: "folder", action: choose)
                 .keyboardShortcut("o")
             if !session.showsStart && !session.recent.folders.isEmpty { folderStart.menu }
