@@ -11,7 +11,7 @@ struct OrderedGrid: View {
     let files: [URL]
     let size: TileSize
     let square: Bool
-    var horizontal = false
+    var row: (id: GalleryRowID, folder: URL)?
     let position: ScrollOffset
     let preview: (PreviewTarget) -> Void
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
@@ -35,23 +35,16 @@ struct OrderedGrid: View {
     }
 
     var body: some View {
+        let visible = section.visibleFiles(order.map(sorted) ?? files, marks: actions.marks, matching: matches)
         Group {
-            if let order {
-                let visible = section.visibleFiles(sorted(order), marks: actions.marks, matching: matches)
-                if visible.isEmpty {
-                    ContentUnavailableView(section.emptyMessage(filtered: matches != nil),
-                                           systemImage: section.symbol)
-                } else {
-                    CollectionGrid(files: visible, size: size, square: square,
-                                   horizontal: horizontal, position: position, preview: preview,
-                                   actions: actions, canReorder: !filtering && matches == nil,
-                                   chatPull: chatPull, allowsPlayback: allowsPlayback, snapshot: snapshot) { next in
-                        book.move(next, in: order, undo: undoManager)
-                    }
+            if let row {
+                VStack(alignment: .leading) {
+                    GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count)
+                        .padding(.horizontal, 12)
+                    content(visible)
                 }
             } else {
-                ProgressView()
-                    .frame(height: horizontal ? CGFloat(size.rawValue) + 16 : nil)
+                content(visible)
             }
         }
         .task(id: Load(urls: files, byName: book.sort == .name)) {
@@ -62,6 +55,25 @@ struct OrderedGrid: View {
                 named = names
                 order = loaded
             }
+        }
+    }
+
+    @ViewBuilder private func content(_ visible: [URL]) -> some View {
+        if let order {
+            if visible.isEmpty {
+                ContentUnavailableView(section.emptyMessage(filtered: matches != nil),
+                                       systemImage: section.symbol)
+            } else {
+                CollectionGrid(files: visible, size: size, square: square,
+                               horizontal: row != nil, position: position, preview: preview,
+                               actions: actions, canReorder: !filtering && matches == nil,
+                               chatPull: chatPull, allowsPlayback: allowsPlayback, snapshot: snapshot) { next in
+                    book.move(next, in: order, undo: undoManager)
+                }
+            }
+        } else {
+            ProgressView()
+                .frame(height: row != nil ? CGFloat(size.rawValue) + 16 : nil)
         }
     }
 }

@@ -224,19 +224,15 @@ private struct GalleryBrowser: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(visibleRows.indices.lazy.map { (index: $0, row: visibleRows[$0]) }, id: \.row.id) { index, row in
-                        VStack(alignment: .leading) {
-                            rowTitle(row.id)
-                                .padding(.horizontal, 12)
-                            OrderedGrid(book: book, section: .folder, actions: actions,
-                                        matches: session.matches, filtering: !session.searchText.isEmpty,
-                                        scope: row.id.orderScope(in: folder, library: session.library),
-                                        files: row.images, size: size, square: square,
-                                        horizontal: true, position: session.rowPositions[row.id] ?? ScrollOffset(),
-                                        preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
-                                        snapshot: session.load.displayed)
-                        }
-                        .containerRelativeFrame(.horizontal, alignment: .leading)
-                        .background(RowPrefetch.Visibility(index: index))
+                        OrderedGrid(book: book, section: .folder, actions: actions,
+                                    matches: session.matches, filtering: !session.searchText.isEmpty,
+                                    scope: row.id.orderScope(in: folder, library: session.library),
+                                    files: row.images, size: size, square: square,
+                                    row: (row.id, folder), position: session.rowPositions[row.id] ?? ScrollOffset(),
+                                    preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
+                                    snapshot: session.load.displayed)
+                            .containerRelativeFrame(.horizontal, alignment: .leading)
+                            .background(RowPrefetch.Visibility(index: index))
                     }
                 }.scrollTargetLayout()
                 .modifier(RowPrefetch(rows: visibleRows, folder: folder, library: session.library,
@@ -251,10 +247,31 @@ private struct GalleryBrowser: View {
         }
     }
 
-    @ViewBuilder private func rowTitle(_ id: GalleryRowID) -> some View {
+    private func choose() {
+        if let url = FolderPicker.choose() { session.openFolder(url) }
+    }
+}
+
+struct GalleryRowHeader: View {
+    let id: GalleryRowID
+    let folder: URL
+    let count: Int
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            title.frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(count.formatted())枚")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+        .lineLimit(1)
+    }
+
+    @ViewBuilder private var title: some View {
         switch id {
         case .chat(let url):
-            ChatRowTitle(title: url == session.folder ? "直下の画像" : url.lastPathComponent)
+            ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
                 .buttonStyle(.plain)
         case .day(let day):
             Group {
@@ -267,10 +284,6 @@ private struct GalleryBrowser: View {
             .font(.headline)
             .accessibilityAddTraits(.isHeader)
         }
-    }
-
-    private func choose() {
-        if let url = FolderPicker.choose() { session.openFolder(url) }
     }
 }
 
@@ -298,7 +311,7 @@ struct ChatRowTitle: View {
     private var label: some View {
         Text(verbatim: title)
             .font(.system(size: 12, weight: .medium, design: .monospaced))
-            .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
+            .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.middle)
     }
 
     var body: some View {

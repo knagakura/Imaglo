@@ -98,7 +98,7 @@ Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gi
 
 **Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. Click a linked thread ID to open that conversation in Codex. Images at the root and folders without a UUID have plain headings. By Date brings images from the same day together across conversations.
 
-By Date and By Chat use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Images line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery.
+By Date and By Chat use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Images line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery. The count at the right of each heading includes images offscreen but excludes hidden images and those filtered out by search.
 
 When browsing **Downloads** or **Generated Images**, the GIF and Videos tabs combine both locations by default. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its choice for the life of the window. Opening an ordinary folder temporarily overrides both choices. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
