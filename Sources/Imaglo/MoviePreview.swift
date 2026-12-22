@@ -75,7 +75,8 @@ final class InlineMovie {
     init(url: URL, above poster: CALayer, square: Bool, onFailure: @escaping () -> Void) {
         playback.player.isMuted = true
         layer = AVPlayerLayer(player: playback.player)
-        layer.frame = poster.frame
+        // Core Animation can round an autoresized poster to a whole point.
+        layer.frame = poster.superlayer?.bounds ?? poster.frame
         layer.autoresizingMask = poster.autoresizingMask
         layer.videoGravity = square ? .resizeAspectFill : .resizeAspect
         poster.superlayer?.insertSublayer(layer, above: poster)

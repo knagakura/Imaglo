@@ -175,6 +175,7 @@ private struct GalleryBrowser: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, Masonry.gap)
                     .background(PullRegion(pull: session.pull, atTop: { !session.load.loading && atTop }, refresh: refreshFromTop))
                     .overlay(alignment: .top) { PullIndicator(pull: session.pull, load: session.load, retry: session.refresh) }
                     .id(session.orderScope)

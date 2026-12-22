@@ -68,8 +68,8 @@ enum TestFolder: String, CaseIterable {
 }
 
 @MainActor
-@Test(arguments: TestFolder.allCases)
-func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) async throws {
+@Test(.serialized, arguments: TestFolder.allCases, [false, true])
+func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, square: Bool) async throws {
     _ = NSApplication.shared
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     let folder = root.appendingPathComponent(kind.rawValue, isDirectory: true)
@@ -80,6 +80,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
     let suite = "ImagloTests.\(UUID())"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(square, forKey: "squareCrop")
     let image = try #require(CGContext(data: nil, width: 40, height: 80, bitsPerComponent: 8,
         bytesPerRow: 160, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
@@ -135,7 +136,9 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
         try #require(control.sendAction(action, to: control.target))
     }
     func checkSizes(_ models: [CollectionGrid]) async throws {
-        let reference = Masonry(width: host.bounds.width, side: 168, ratios: [2]).frames[0].size
+        let gap: CGFloat = 8
+        let reference = Masonry(width: host.bounds.width - 2 * gap, side: 168,
+                                ratios: [square ? 1 : 2]).frames[0].size
         for model in models {
             let grid = try #require(model.position.grid)
             let scroll = try #require(grid.enclosingScrollView)
@@ -150,6 +153,15 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
             }
             let tile = try #require(grid.item(at: path) as? Tile)
             #expect(tile.url == model.files[0])
+            let first = host.convert(tile.view.bounds, from: tile.view)
+            let viewport = host.convert(scroll.bounds, from: scroll)
+            #expect(first.minX == gap)
+            #expect(host.bounds.maxX - viewport.maxX == gap)
+            if model.files.count > 1 {
+                let second = try #require(grid.item(at: IndexPath(item: 1, section: 0)))
+                let next = host.convert(second.view.bounds, from: second.view)
+                #expect(abs(next.minX - first.maxX - gap) < 1)
+            }
             #expect(abs(tile.view.frame.width - reference.width) < 1)
             #expect(abs(tile.view.frame.height - reference.height) < 1)
             #expect(scroll.contentSize.height >= tile.view.frame.maxY)
@@ -167,7 +179,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
     #expect(RecentFolders(defaults: defaults).folders == [folder])
     #expect(!window.isVisible)
     #expect(rows.count == 2)
-    #expect(rows.allSatisfy { $0.horizontal && $0.size == .medium && !$0.square })
+    #expect(rows.allSatisfy { $0.horizontal && $0.size == .medium && $0.square == square })
     try await checkSizes(rows)
     #expect(rows.map { $0.files.map(\.lastPathComponent) }.sorted { $0.count > $1.count } == [["2.png", "1.png"], ["0.png"]])
     if kind == .generated {

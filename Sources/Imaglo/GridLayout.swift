@@ -2,18 +2,11 @@ import AppKit
 import GalleryCore
 
 extension CollectionGrid {
-    func rowWidth(available width: CGFloat) -> CGFloat {
-        if square { return size.side(available: width) }
-        return Masonry.columns(width: width, side: CGFloat(size.rawValue)).width
-    }
-
     func makeLayout() -> NSCollectionViewLayout {
-        if horizontal {
-            let layout = RowLayout()
-            layout.scrollDirection = .horizontal
-            return layout
-        }
-        return square ? GridLayout() : MasonryLayout()
+        if !horizontal && !square { return MasonryLayout() }
+        let layout = GridLayout()
+        layout.scrollDirection = horizontal ? .horizontal : .vertical
+        return layout
     }
 
     func updateLayout(from previous: CollectionGrid, in grid: NSCollectionView) {
@@ -66,8 +59,8 @@ final class RestoringScrollView: NSScrollView {
     override func layout() {
         super.layout()
         if let grid = documentView as? NSCollectionView,
-           let row = grid.collectionViewLayout as? RowLayout, row.viewport != contentSize {
-            row.invalidateLayout()
+           let layout = grid.collectionViewLayout as? GridLayout, layout.viewport != contentSize {
+            layout.invalidateLayout()
         }
         guard let restore, contentSize.width > 0, contentSize.height > 0,
               let documentView else { return }
@@ -134,30 +127,37 @@ final class MasonryLayout: NSCollectionViewLayout {
     }
 }
 
-// Only the height of a slot changes when a thumbnail arrives. Its horizontal
-// position is independent of every other image, even during momentum scrolling.
-private final class RowLayout: NSCollectionViewFlowLayout {
+// Square grids and horizontal rows share a fixed column pitch. A late image
+// measurement can change a row item's height, never its horizontal position.
+private final class GridLayout: NSCollectionViewFlowLayout {
     private(set) var viewport = CGSize.zero
     private var width: CGFloat = 1
-    private var gap: CGFloat = 0
+    private let gap = Masonry.gap
     private var count = 0
+    private var columns = 1
     private var step: CGFloat { width + gap }
+    private var horizontal: Bool { scrollDirection == .horizontal }
 
     override func prepare() {
         super.prepare()
         guard let grid = collectionView, let source = grid.dataSource as? CollectionGrid.Source else { return }
         viewport = grid.enclosingScrollView?.contentSize ?? grid.bounds.size
-        width = source.model.rowWidth(available: viewport.width)
-        gap = source.model.square ? 10 : Masonry.gap
+        let metrics = Masonry.columns(width: viewport.width, side: CGFloat(source.model.size.rawValue))
         count = source.model.files.count
+        width = metrics.width
+        columns = horizontal ? max(1, count) : metrics.count
     }
 
     override func shouldInvalidateLayout(forBoundsChange bounds: NSRect) -> Bool {
-        bounds.height != collectionView?.bounds.height
+        horizontal ? bounds.height != viewport.height : bounds.width != viewport.width
     }
 
     override var collectionViewContentSize: NSSize {
-        NSSize(width: max(viewport.width, CGFloat(count) * step - gap), height: viewport.height)
+        if horizontal {
+            return NSSize(width: max(viewport.width, CGFloat(count) * step - gap), height: viewport.height)
+        }
+        let rows = (count + columns - 1) / columns
+        return NSSize(width: viewport.width, height: max(0, CGFloat(rows) * step - gap))
     }
 
     override func layoutAttributesForItem(at path: IndexPath) -> NSCollectionViewLayoutAttributes? {
@@ -165,23 +165,21 @@ private final class RowLayout: NSCollectionViewFlowLayout {
               source.model.files.indices.contains(path.item) else { return nil }
         let ratio = source.model.square ? 1 : source.ratios[source.model.files[path.item]] ?? 1
         let attributes = NSCollectionViewLayoutAttributes(forItemWith: path)
-        attributes.frame = CGRect(x: CGFloat(path.item) * step, y: 0, width: width, height: width * ratio)
+        attributes.frame = CGRect(x: CGFloat(path.item % columns) * step, y: CGFloat(path.item / columns) * step,
+                                  width: width, height: width * ratio)
         return attributes
     }
 
     override func layoutAttributesForElements(in rect: NSRect) -> [NSCollectionViewLayoutAttributes] {
-        let first = Int(min(CGFloat(count), max(0, floor(rect.minX / step))))
-        let end = Int(min(CGFloat(count), max(CGFloat(first), ceil(rect.maxX / step))))
+        let perLine = CGFloat(horizontal ? 1 : columns)
+        let start = floor((horizontal ? rect.minX : rect.minY) / step) * perLine
+        let limit = ceil((horizontal ? rect.maxX : rect.maxY) / step) * perLine
+        let first = Int(min(CGFloat(count), max(0, start)))
+        let end = Int(min(CGFloat(count), max(CGFloat(first), limit)))
         return (first..<end).compactMap {
             guard let item = layoutAttributesForItem(at: IndexPath(item: $0, section: 0)),
                   item.frame.intersects(rect) else { return nil }
             return item
         }
-    }
-}
-
-private final class GridLayout: NSCollectionViewFlowLayout {
-    override func shouldInvalidateLayout(forBoundsChange bounds: NSRect) -> Bool {
-        bounds.width != collectionView?.bounds.width
     }
 }

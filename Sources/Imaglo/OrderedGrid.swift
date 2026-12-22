@@ -40,7 +40,6 @@ struct OrderedGrid: View {
             if let row {
                 VStack(alignment: .leading) {
                     GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count)
-                        .padding(.horizontal, 12)
                     content(visible)
                 }
             } else {

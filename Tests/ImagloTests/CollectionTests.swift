@@ -294,7 +294,8 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     #expect(first[2].minX - first[1].maxX == 8)
     source.update(row(files, square: true), in: scroll)
     let squares = try frames()
-    #expect(squares.allSatisfy { $0.width == side && $0.height == side })
+    #expect(squares.map(\.minX) == first.map(\.minX))
+    #expect(squares.allSatisfy { $0.width == reference[0].width && $0.height == $0.width })
     source.update(model, in: scroll)
     #expect(try frames() == first)
 
@@ -305,6 +306,38 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     #expect(try frames().map(\.size) == [CGSize(width: side, height: side),
                                         CGSize(width: side, height: 2 * side),
                                         CGSize(width: side, height: side / 2)])
+}
+
+@MainActor
+@Test(arguments: TileSize.allCases)
+func squareColumnsKeepTheMasonryGapsWhenResized(size: TileSize) throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let files = (0..<24).map { root.appendingPathComponent("\($0).gif") }
+    let model = CollectionGrid(files: files, size: size, square: true, commit: { _ in })
+    let source = model.makeCoordinator()
+    let scroll = model.makeScrollView(source: source)
+    defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    let layout = try #require(grid.collectionViewLayout)
+    let twoColumns = CGFloat(2 * size.rawValue + 8)
+    for width: CGFloat in [264, 480, 696, 900, 1264, 1440, 1721, twoColumns - 1, twoColumns] {
+        scroll.frame.size = CGSize(width: width, height: 400)
+        scroll.layoutSubtreeIfNeeded()
+        grid.layoutSubtreeIfNeeded()
+        let columns = Masonry.columns(width: width, side: CGFloat(size.rawValue))
+        for item in 0..<columns.count {
+            let path = IndexPath(item: item, section: 0)
+            let frame = try #require(layout.layoutAttributesForItem(at: path)?.frame)
+            #expect(frame.minY == 0)
+            #expect(abs(frame.minX - CGFloat(item) * (columns.width + 8)) < 1)
+            #expect(abs(frame.width - columns.width) < 1)
+        }
+        let last = IndexPath(item: files.count - 1, section: 0)
+        let frame = try #require(layout.layoutAttributesForItem(at: last)?.frame)
+        #expect(abs(frame.maxY - layout.collectionViewContentSize.height) < 0.5)
+        #expect(layout.layoutAttributesForElements(in: frame).map(\.indexPath) == [last])
+    }
 }
 
 @MainActor

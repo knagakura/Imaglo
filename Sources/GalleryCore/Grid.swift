@@ -4,7 +4,7 @@ public enum TileSize: Int, CaseIterable, Sendable {
     case tiny = 88, small = 128, medium = 168, large = 224, huge = 320
 
     public func side(available: CGFloat) -> CGFloat {
-        min(CGFloat(rawValue), max(1, floor(available)))
+        Masonry.columns(width: available, side: CGFloat(rawValue)).width
     }
 }
 

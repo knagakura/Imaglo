@@ -20,7 +20,7 @@ struct CollectionGrid: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
         guard horizontal, let width = proposal.width, width.isFinite else { return nil }
         let ratio = square ? 1 : context.coordinator.rowRatio
-        return CGSize(width: width, height: ceil(rowWidth(available: width) * ratio) + 16)
+        return CGSize(width: width, height: ceil(size.side(available: width) * ratio) + 16)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -75,7 +75,7 @@ struct CollectionGrid: NSViewRepresentable {
         context.coordinator.update(self, in: scroll)
     }
 
-    @MainActor final class Source: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegateFlowLayout {
+    @MainActor final class Source: NSObject, NSCollectionViewDataSource, NSCollectionViewDelegate {
         var model: CollectionGrid
         private var retained = [URL: CGImage]()
         private let prefetch = ThumbnailPrefetch()
@@ -263,12 +263,6 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
             model.files.count
-        }
-
-        func collectionView(_ grid: NSCollectionView, layout: NSCollectionViewLayout,
-                            sizeForItemAt indexPath: IndexPath) -> NSSize {
-            let side = model.size.side(available: grid.bounds.width)
-            return NSSize(width: side, height: side)
         }
 
         func collectionView(_ grid: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath) -> NSCollectionViewItem {
