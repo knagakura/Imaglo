@@ -82,7 +82,10 @@ func nextTilesAreReadyAtBindTimeWithoutMountingThemEarly(square: Bool) async thr
         let matches = Set(snapshot.files).subtracting([files[4]])
         let view = ScrollView {
             LazyVStack(spacing: 16) {
-                ForEach(rows) { _ in Color.clear.frame(height: 112) }
+                ForEach(rows.indices, id: \.self) { index in
+                    Color.clear.frame(height: index == 2 ? 1024 : 112)
+                        .background(RowPrefetch.Visibility(index: index))
+                }
             }.modifier(RowPrefetch(rows: rows, folder: folder, library: library, book: OrderBook(store: store),
                                    size: .medium, marks: marks, matches: matches, snapshotID: snapshot.id))
         }.frame(width: 300, height: 240)

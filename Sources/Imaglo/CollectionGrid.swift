@@ -17,6 +17,12 @@ struct CollectionGrid: NSViewRepresentable {
 
     func makeCoordinator() -> Source { Source(self) }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard horizontal, let width = proposal.width, width.isFinite else { return nil }
+        let ratio = square ? 1 : context.coordinator.rowRatio
+        return CGSize(width: width, height: ceil(rowWidth(available: width) * ratio) + 16)
+    }
+
     func makeNSView(context: Context) -> NSScrollView {
         makeScrollView(source: context.coordinator)
     }
@@ -90,6 +96,10 @@ struct CollectionGrid: NSViewRepresentable {
             }
             model = next
             if filesChanged {
+                if next.horizontal {
+                    tallestRatio = nil
+                    scroll.invalidateIntrinsicContentSize()
+                }
                 (grid.collectionViewLayout as? MasonryLayout)?.resetFiles()
                 replaceFiles(in: grid, previous: previous.files)
             }
@@ -146,6 +156,15 @@ struct CollectionGrid: NSViewRepresentable {
         }
 
         var ratios = [URL: CGFloat]()
+        private var tallestRatio: CGFloat?
+        var rowRatio: CGFloat {
+            if let tallestRatio { return tallestRatio }
+            guard !ratios.isEmpty else { return 1 }
+            let tallest = model.files.lazy.compactMap { self.ratios[$0] }.max()
+            tallestRatio = tallest
+            return tallest ?? 1
+        }
+
         private var pendingLayout: Task<Void, Never>?
 
         func stop() {
@@ -185,8 +204,17 @@ struct CollectionGrid: NSViewRepresentable {
         }
 
         private func measure(_ url: URL, ratio: CGFloat, slot: Int?, in grid: NSCollectionView) {
-            let previous = ratios.updateValue(ratio, forKey: url) ?? 1
-            guard !model.square, ratio != previous else { return }
+            let previous = ratios.updateValue(ratio, forKey: url)
+            guard ratio != previous else { return }
+            if model.horizontal {
+                if let tallestRatio {
+                    self.tallestRatio = previous == tallestRatio && ratio < tallestRatio
+                        ? nil : max(tallestRatio, ratio)
+                } else if ratios.count == 1 {
+                    tallestRatio = ratio
+                }
+            }
+            guard !model.square, model.horizontal || ratio != (previous ?? 1) else { return }
             if let layout = grid.collectionViewLayout as? MasonryLayout {
                 // A cache hit can arrive before AppKit attaches the new tile to its slot.
                 if let slot, model.files.indices.contains(slot), model.files[slot] == url {
@@ -206,8 +234,8 @@ struct CollectionGrid: NSViewRepresentable {
                 guard let self, !Task.isCancelled else { return }
                 pendingLayout = nil
                 guard !model.square, let grid else { return }
-                let adjustment = model.applyMeasurements(in: grid)
-                prefetch.adjustOffset(by: adjustment)
+                grid.collectionViewLayout?.invalidateLayout()
+                if model.horizontal { grid.enclosingScrollView?.invalidateIntrinsicContentSize() }
             }
         }
 
@@ -239,12 +267,7 @@ struct CollectionGrid: NSViewRepresentable {
 
         func collectionView(_ grid: NSCollectionView, layout: NSCollectionViewLayout,
                             sizeForItemAt indexPath: IndexPath) -> NSSize {
-            let side = model.size.side(available: model.horizontal ? grid.bounds.height : grid.bounds.width)
-            if model.horizontal && !model.square {
-                // Ratios are height / width. A chat row fixes the height, not the width.
-                let ratio = ratios[model.files[indexPath.item]] ?? 1
-                return NSSize(width: max(1, (side / ratio).rounded()), height: side)
-            }
+            let side = model.size.side(available: grid.bounds.width)
             return NSSize(width: side, height: side)
         }
 

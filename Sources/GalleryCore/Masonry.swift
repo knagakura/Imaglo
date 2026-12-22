@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 public struct Masonry {
-    private static let gap: CGFloat = 8
+    public static let gap: CGFloat = 8
     private static let blockSize = 128
     public private(set) var frames: [CGRect]
     public var height: CGFloat { bottoms.last ?? 0 }
@@ -22,10 +22,13 @@ public struct Masonry {
         prepare()
     }
 
-    public mutating func resize(width: CGFloat, side: CGFloat) {
-        let gap = Self.gap
+    public static func columns(width: CGFloat, side: CGFloat) -> (count: Int, width: CGFloat) {
         let count = max(1, Int((width + gap) / (side + gap)))
-        let next = max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count))
+        return (count, max(1, (width - CGFloat(count - 1) * gap) / CGFloat(count)))
+    }
+
+    public mutating func resize(width: CGFloat, side: CGFloat) {
+        let (count, next) = Self.columns(width: width, side: side)
         guard count != columns || next != tile else { return }
         columns = count
         tile = next

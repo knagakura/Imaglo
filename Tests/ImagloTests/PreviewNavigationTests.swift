@@ -112,6 +112,10 @@ func previewArrow(in window: NSWindow, forward: Bool, modified: Bool = false, re
     #expect(region.monitor == nil)
     scroll.layoutSubtreeIfNeeded()
     let final = try #require(grid.collectionViewLayout?.layoutAttributesForItem(at: path(34))?.frame)
+    if horizontal {
+        #expect(grid.frame.width >= final.maxX)
+        #expect(scroll.contentView.bounds.maxX >= final.maxX)
+    }
     #expect(grid.visibleRect.intersects(final))
     #expect(grid.selectedFiles == [files[1], files[3]])
     #expect(window.firstResponder === grid)

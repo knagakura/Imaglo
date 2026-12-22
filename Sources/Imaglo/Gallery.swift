@@ -223,9 +223,10 @@ private struct GalleryBrowser: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(visibleRows) { row in
+                    ForEach(visibleRows.indices.lazy.map { (index: $0, row: visibleRows[$0]) }, id: \.row.id) { index, row in
                         VStack(alignment: .leading) {
                             rowTitle(row.id)
+                                .padding(.horizontal, 12)
                             OrderedGrid(book: book, section: .folder, actions: actions,
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
                                         scope: row.id.orderScope(in: folder, library: session.library),
@@ -233,10 +234,9 @@ private struct GalleryBrowser: View {
                                         horizontal: true, position: session.rowPositions[row.id] ?? ScrollOffset(),
                                         preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                                         snapshot: session.load.displayed)
-                                .frame(height: CGFloat(size.rawValue) + 16)
                         }
-                        .padding(.horizontal, 12)
                         .containerRelativeFrame(.horizontal, alignment: .leading)
+                        .background(RowPrefetch.Visibility(index: index))
                     }
                 }.scrollTargetLayout()
                 .modifier(RowPrefetch(rows: visibleRows, folder: folder, library: session.library,

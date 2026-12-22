@@ -16,20 +16,34 @@ struct RowPrefetch: ViewModifier {
     @State private var window = Window()
     @State private var backwards = false
 
-    struct Window: Equatable {
+    // Measure the rows SwiftUI actually placed. A tall photo further down
+    // must not change which rows are considered visible at the top.
+    struct Visibility: View {
+        let index: Int
+
+        var body: some View {
+            GeometryReader { geometry in
+                let viewport = geometry.bounds(of: .scrollView(axis: .vertical)) ?? .zero
+                let visible = viewport.intersects(CGRect(origin: .zero, size: geometry.size))
+                Color.clear.preference(key: Window.self, value: visible
+                    ? Window(visible: index..<(index + 1), width: geometry.size.width) : Window())
+            }
+        }
+    }
+
+    private struct Window: Equatable, PreferenceKey {
         var visible = 0..<0
-        var columns = 0
+        var width: CGFloat = 0
 
-        init() {}
+        static let defaultValue = Window()
 
-        init(viewport: CGRect, height: CGFloat, rows: Int, side: Int) {
-            guard height > 0, rows > 0, !viewport.isEmpty else { return }
-            // Each gallery row has a fixed height and a 16pt gap, except the last.
-            let stride = (height + 16) / CGFloat(rows)
-            let first = min(rows, max(0, Int(floor(viewport.minY / stride))))
-            let end = min(rows, max(first, Int(ceil(viewport.maxY / stride))))
-            visible = first..<end
-            columns = Int(ceil(viewport.width / CGFloat(side))) + 1
+        static func reduce(value: inout Window, nextValue: () -> Window) {
+            let next = nextValue()
+            guard !next.visible.isEmpty else { return }
+            if value.visible.isEmpty { value = next; return }
+            let start = min(value.visible.lowerBound, next.visible.lowerBound)
+            let end = max(value.visible.upperBound, next.visible.upperBound)
+            value.visible = start..<end
         }
 
         func ahead(count: Int, backwards: Bool) -> [Int] {
@@ -52,13 +66,10 @@ struct RowPrefetch: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let count = rows.count
-        let plan = Plan(snapshotID: snapshotID, rows: window.ahead(count: count, backwards: backwards),
-                        columns: window.columns, sort: book.sort, revision: marks.revision, matches: matches)
-        content.onGeometryChange(for: Window.self) { geometry in
-            Window(viewport: geometry.bounds(of: .scrollView(axis: .vertical)) ?? .zero,
-                   height: geometry.size.height, rows: count, side: size.rawValue)
-        } action: { next in
+        let columns = Int(ceil(window.width / CGFloat(size.rawValue))) + 1
+        let plan = Plan(snapshotID: snapshotID, rows: window.ahead(count: rows.count, backwards: backwards),
+                        columns: columns, sort: book.sort, revision: marks.revision, matches: matches)
+        content.onPreferenceChange(Window.self) { next in
             if next.visible.lowerBound != window.visible.lowerBound {
                 backwards = next.visible.lowerBound < window.visible.lowerBound
             }

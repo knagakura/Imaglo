@@ -124,7 +124,7 @@ private final class Items: NSObject, NSCollectionViewDataSource {
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
     defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
-    scroll.frame = CGRect(x: 0, y: 0, width: 600, height: 184)
+    scroll.frame = CGRect(x: 0, y: 0, width: 520, height: 352)
     let grid = try #require(scroll.documentView as? GalleryCollectionView)
     scroll.layoutSubtreeIfNeeded()
     grid.reloadData()
@@ -133,18 +133,18 @@ private final class Items: NSObject, NSCollectionViewDataSource {
     let tile = try #require(grid.item(at: path) as? Tile)
     #expect(tile.view.frame.width == 168)
     let deadline = ContinuousClock.now + .seconds(5)
-    while tile.view.frame.width == 168 && ContinuousClock.now < deadline {
+    while tile.view.frame.height == 168 && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(20))
         grid.layoutSubtreeIfNeeded()
     }
     #expect(source.ratios[url] == 2)
     #expect(grid.item(at: path) === tile)
-    #expect(tile.view.frame.size == CGSize(width: 84, height: 168))
+    #expect(tile.view.frame.size == CGSize(width: 168, height: 336))
 }
 
 @MainActor
 @Test(arguments: [CGFloat(2), CGFloat(0.5)])
-func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) async throws {
+func lateRowHeightKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) async throws {
     _ = NSApplication.shared
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -161,7 +161,7 @@ func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) asy
                                allowsPlayback: false, commit: { _ in })
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 650, height: 184),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 696, height: 352),
                           styleMask: .borderless, backing: .buffered, defer: false)
     window.contentView = scroll
     defer { CollectionGrid.dismantleNSView(scroll, coordinator: source); window.contentView = nil }
@@ -192,18 +192,19 @@ func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) asy
     let moved = try screenX()
     #expect(moved == before + 16)
     let deadline = ContinuousClock.now + .seconds(5)
-    while layout.layoutAttributesForItem(at: changed)?.frame.width == 168 && ContinuousClock.now < deadline {
+    while layout.layoutAttributesForItem(at: changed)?.frame.height == 168 && ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(10))
         grid.layoutSubtreeIfNeeded()
     }
-    #expect(layout.layoutAttributesForItem(at: changed)?.frame.width == 168 / ratio)
+    #expect(layout.layoutAttributesForItem(at: changed)?.frame.size == CGSize(width: 168, height: 168 * ratio))
+    #expect(scroll.contentView.bounds.minX == start + 64)
     let after = try screenX()
     #expect(abs(after - (before + 16)) <= 0.5)
     #expect(!window.isVisible)
 }
 
 @MainActor
-@Test func rowWidthBatchesPreserveMotionInBothDirectionsAndRespectTheEdges() throws {
+@Test func rowHeightBatchesPreserveMotionInBothDirectionsAndRespectTheEdges() throws {
     _ = NSApplication.shared
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     let files = (0..<80).map { root.appendingPathComponent("\($0).gif", isDirectory: false) }
@@ -228,10 +229,11 @@ func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) asy
     func applyBatch(_ ratio: CGFloat) {
         source.ratios[files[12]] = ratio
         source.ratios[files[13]] = ratio
-        _ = model.applyMeasurements(in: grid)
+        layout.invalidateLayout()
         grid.layoutSubtreeIfNeeded()
     }
     #expect(scroll.horizontalScrollElasticity == .none)
+    #expect(grid.frame.width >= layout.collectionViewContentSize.width)
     applyBatch(2)
     #expect(clip.bounds.minX == 0)
     let path = IndexPath(item: 36, section: 0)
@@ -251,7 +253,7 @@ func lateRowWidthKeepsTheCurrentImageStillWhileScrollingLeft(ratio: CGFloat) asy
     }
     move(to: layout.collectionViewContentSize.width - clip.bounds.width)
     source.ratios[files[79]] = 2
-    _ = model.applyMeasurements(in: grid)
+    layout.invalidateLayout()
     grid.layoutSubtreeIfNeeded()
     #expect(clip.bounds.maxX == layout.collectionViewContentSize.width)
     #expect(!window.isVisible)
@@ -272,7 +274,8 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     let scroll = model.makeScrollView(source: source)
     defer { CollectionGrid.dismantleNSView(scroll, coordinator: source) }
     let side = CGFloat(size.rawValue)
-    scroll.frame = CGRect(x: 0, y: 0, width: 4 * side + 64, height: side + 16)
+    let width = 4 * side + 64
+    scroll.frame = CGRect(x: 0, y: 0, width: width, height: 2 * side + 64)
     let grid = try #require(scroll.documentView as? GalleryCollectionView)
     scroll.layoutSubtreeIfNeeded()
     grid.reloadData()
@@ -285,8 +288,8 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     }
 
     let first = try frames()
-    #expect(first.map(\.width) == [side / 2, side * 2, side])
-    #expect(first.allSatisfy { $0.height == side && $0.minY == first[0].minY })
+    let reference = Masonry(width: width, side: side, ratios: [2, 0.5, 1]).frames
+    #expect(first == reference)
     #expect(first[1].minX - first[0].maxX == 8)
     #expect(first[2].minX - first[1].maxX == 8)
     source.update(row(files, square: true), in: scroll)
@@ -296,7 +299,12 @@ func chatRowFitsEachImageAndKeepsOneGap(size: TileSize) throws {
     #expect(try frames() == first)
 
     source.update(row([files[2], files[0], files[1]]), in: scroll)
-    #expect(try frames().map(\.width) == [side, side / 2, side * 2])
+    #expect(try frames().map(\.size) == [reference[2].size, reference[0].size, reference[1].size])
+    scroll.frame.size.width = 3 * side + 16
+    scroll.layoutSubtreeIfNeeded()
+    #expect(try frames().map(\.size) == [CGSize(width: side, height: side),
+                                        CGSize(width: side, height: 2 * side),
+                                        CGSize(width: side, height: side / 2)])
 }
 
 @MainActor

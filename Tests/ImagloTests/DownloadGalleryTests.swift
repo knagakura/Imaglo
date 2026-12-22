@@ -9,6 +9,65 @@ enum TestFolder: String, CaseIterable {
 }
 
 @MainActor
+@Test func horizontalRowFitsTallestImageAndShrinksWhenFiltered() async throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let files = [root.appendingPathComponent("wide.gif"), root.appendingPathComponent("tall.gif")]
+    for (url, height) in zip(files, [32, 128]) {
+        let image = try #require(CGContext(data: nil, width: 64, height: height, bitsPerComponent: 8,
+            bytesPerRow: 256, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        let writer = try #require(CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, 1, nil))
+        CGImageDestinationAddImage(writer, image, nil)
+        try #require(CGImageDestinationFinalize(writer))
+    }
+    let position = ScrollOffset()
+    func row(_ urls: [URL], size: TileSize = .medium, square: Bool = false) -> some View {
+        ScrollView {
+            CollectionGrid(files: urls, size: size, square: square, horizontal: true,
+                           position: position, allowsPlayback: false, commit: { _ in })
+        }
+    }
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 696, height: 800),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: row(files))
+    window.contentView = host
+    defer { window.contentView = nil }
+    func check(width: CGFloat, heights: [CGFloat]) async throws {
+        let expectedHeight = ceil(try #require(heights.max())) + 16
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            if let grid = position.grid, grid.enclosingScrollView?.frame.height == expectedHeight,
+               grid.displayedFiles?.count == heights.count,
+               heights.indices.allSatisfy({ index in
+                   let tile = grid.item(at: IndexPath(item: index, section: 0)) as? Tile
+                   return tile?.thumbnail != nil && abs((tile?.view.frame.height ?? 0) - heights[index]) < 1
+               }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let grid = try #require(position.grid)
+        #expect(grid.enclosingScrollView?.frame.height == expectedHeight)
+        for (index, height) in heights.enumerated() {
+            let frame = try #require(grid.item(at: IndexPath(item: index, section: 0))?.view.frame)
+            #expect(abs(frame.width - width) < 1)
+            #expect(abs(frame.height - height) < 1)
+            #expect(frame.minY == 0)
+        }
+    }
+    try await check(width: 168, heights: [84, 336])
+    host.rootView = row([files[0]])
+    try await check(width: 168, heights: [84])
+    host.rootView = row(files, square: true)
+    try await check(width: 168, heights: [168, 168])
+    host.rootView = row(files, size: .small)
+    try await check(width: 132.8, heights: [66.4, 265.6])
+    #expect(!window.isVisible)
+}
+
+@MainActor
 @Test(arguments: TestFolder.allCases)
 func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) async throws {
     _ = NSApplication.shared
@@ -39,7 +98,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
                           catalog: GalleryCatalog(store: MarkStore(directory: root)),
                           book: OrderBook(store: OrderStore(directory: root)),
                           recent: RecentFolders(defaults: defaults))
-    let frame = NSRect(x: 0, y: 0, width: 1280, height: 720)
+    let frame = NSRect(x: 0, y: 0, width: 1280, height: 1440)
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     defer { window.contentView = nil }
     let host = NSHostingView(rootView: gallery.defaultAppStorage(defaults))
@@ -75,6 +134,27 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
         control.selectedSegment = index
         try #require(control.sendAction(action, to: control.target))
     }
+    func checkSizes(_ models: [CollectionGrid]) async throws {
+        let reference = Masonry(width: host.bounds.width, side: 168, ratios: [2]).frames[0].size
+        for model in models {
+            let grid = try #require(model.position.grid)
+            let scroll = try #require(grid.enclosingScrollView)
+            let path = IndexPath(item: 0, section: 0)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while ContinuousClock.now < deadline {
+                host.layoutSubtreeIfNeeded()
+                if let tile = grid.item(at: path) as? Tile, tile.thumbnail != nil,
+                   abs(tile.view.frame.height - reference.height) < 1,
+                   scroll.contentSize.height >= reference.height { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let tile = try #require(grid.item(at: path) as? Tile)
+            #expect(tile.url == model.files[0])
+            #expect(abs(tile.view.frame.width - reference.width) < 1)
+            #expect(abs(tile.view.frame.height - reference.height) < 1)
+            #expect(scroll.contentSize.height >= tile.view.frame.maxY)
+        }
+    }
     let initial = try await waitForGrids(kind == .downloads ? 2 : 1)
     let modes = try #require(picker(host))
     let labels = (0..<modes.segmentCount).compactMap { modes.label(forSegment: $0) }
@@ -88,11 +168,13 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
     #expect(!window.isVisible)
     #expect(rows.count == 2)
     #expect(rows.allSatisfy { $0.horizontal && $0.size == .medium && !$0.square })
+    try await checkSizes(rows)
     #expect(rows.map { $0.files.map(\.lastPathComponent) }.sorted { $0.count > $1.count } == [["2.png", "1.png"], ["0.png"]])
     if kind == .generated {
         try select(2)
         let chats = try await waitForGrids(3)
         #expect(chats.count == 3 && chats.allSatisfy { $0.horizontal && $0.files.count == 1 })
+        try await checkSizes(chats)
         try select(1)
         let days = try await waitForGrids(2)
         #expect(days.map(\.files).map(\.count).sorted() == [1, 2])
@@ -101,6 +183,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder) as
     let combined = try await waitForGrids(1)
     #expect(combined.count == 1)
     #expect(combined.first?.horizontal == false)
+    try await checkSizes(combined)
     #expect(combined.first?.files.map(\.lastPathComponent) == ["2.png", "1.png", "0.png"])
     if kind == .downloads { #expect(defaults.object(forKey: "downloadsByDay") as? Bool == false) }
     else { #expect(defaults.object(forKey: "downloadsByDay") == nil) }

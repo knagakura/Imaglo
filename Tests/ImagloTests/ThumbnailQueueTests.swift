@@ -169,7 +169,7 @@ private func testThumbnail() throws -> CGImage {
     #expect(measured.sorted().suffix(2) == [9_998, 9_999] && measured.count == 47)
 }
 
-@Test @MainActor func rowPrefetchMeasuresOnTheLeftAndIgnoresLayoutCompensation() async throws {
+@Test @MainActor func rowPrefetchMeasuresWhileContinuingLeft() async throws {
     let files = (0..<20).map { URL.temporaryDirectory.appendingPathComponent("\($0).png") }
     let image = try testThumbnail()
     let queue = ThumbnailQueue { _ in image }
@@ -190,8 +190,7 @@ private func testThumbnail() throws -> CGImage {
     advance(7, x: 365)
     try await waitFor { queue.isIdle }
     #expect(measured == [3, 4, 5, 6])
-    prefetch.adjustOffset(by: 168)
-    advance(6, x: 365 + 168 - 16)
+    advance(6, x: 365 - 16)
     try await waitFor { queue.isIdle }
     #expect(measured == [2, 3, 4, 5, 6])
 }

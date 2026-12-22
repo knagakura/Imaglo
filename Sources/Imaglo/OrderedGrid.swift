@@ -51,6 +51,7 @@ struct OrderedGrid: View {
                 }
             } else {
                 ProgressView()
+                    .frame(height: horizontal ? CGFloat(size.rawValue) + 16 : nil)
             }
         }
         .task(id: Load(urls: files, byName: book.sort == .name)) {
