@@ -6,19 +6,158 @@ import SwiftUI
 import Testing
 @testable import Imaglo
 
-private func makeGIF(_ url: URL) throws {
-    let canvas = try #require(CGContext(data: nil, width: 40, height: 80, bitsPerComponent: 8,
-        bytesPerRow: 160, space: CGColorSpaceCreateDeviceRGB(),
+private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
+    let canvas = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+        bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, 2, nil))
     for red in [CGFloat(0), 1] {
         canvas.setFillColor(red: red, green: 0, blue: 1 - red, alpha: 1)
-        canvas.fill(CGRect(x: 0, y: 0, width: 40, height: 80))
+        canvas.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try #require(canvas.makeImage())
         let delay = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.06]]
         CGImageDestinationAddImage(destination, image, delay as CFDictionary)
     }
     try #require(CGImageDestinationFinalize(destination))
+}
+
+@Test func gifTimelineSkipsLateFramesAndReadsEachDelayOnce() throws {
+    var timeline = GIFTimeline(count: 4)
+    var reads = [Int]()
+    func delay(_ index: Int) -> Double {
+        reads.append(index)
+        return [0.06, 0.02, .nan, 0.01][index]
+    }
+    #expect(timeline.frame(at: .zero, delay: delay)?.index == 0)
+    #expect(reads == [0])
+    // The last two delays fall back to 100 ms, so the loop lasts 280 ms.
+    for (ms, index) in [(59, 0), (60, 1), (80, 2), (210, 3), (280, 0), (28_000_076, 1)] {
+        let result = timeline.frame(at: .milliseconds(ms), delay: delay)
+        let frame = try #require(result)
+        #expect(frame.index == index)
+        #expect(frame.remaining > .zero)
+    }
+    #expect(reads == [0, 1, 2, 3])
+}
+
+@MainActor
+@Test func gifPoolPrioritizesPreviewAndDropsCancelledWaiters() async throws {
+    let pool = GIFDecodePool()
+    for _ in 0..<4 { try #require(await pool.acquire(preview: false)) }
+    var order: [Int] = []
+    func enqueue(_ id: Int, preview: Bool = false) -> Task<Void, Never> {
+        Task {
+            guard await pool.acquire(preview: preview) else { return }
+            order.append(id)
+            pool.release()
+        }
+    }
+    func waitForCount(_ n: Int) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while pool.waitingCount != n && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(pool.waitingCount == n)
+    }
+    let first = enqueue(1)
+    defer { first.cancel() }
+    try await waitForCount(1)
+    let cancelled = enqueue(2)
+    let preview = enqueue(3, preview: true)
+    defer { cancelled.cancel(); preview.cancel() }
+    try await waitForCount(3)
+    cancelled.cancel()
+    try await waitForCount(2)
+    #expect(order.isEmpty)
+    pool.release()
+    try await waitForCount(0)
+    await first.value
+    await preview.value
+    #expect(order == [3, 1])
+    for _ in 0..<3 { pool.release() }
+}
+
+@MainActor
+@Test func gifTileAdaptsToResizingAndMemoryPressureWithoutShrinkingPreview() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await Task.detached { try makeGIF(url, width: 512, height: 1024) }.value
+    let pool = GIFDecodePool()
+    let poster = try #require(await GIFPlayback.poster(url))
+    let size = CGSize(width: 80, height: 80)
+    #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: true) == 320)
+    #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: false) == 160)
+    #expect(GIFQuality.tile(pixels: 640, pressure: .warning).minimumInterval == .seconds(1.0 / 15))
+    #expect(GIFQuality.tile(pixels: 640, pressure: .critical).minimumInterval == .milliseconds(100))
+    let enlarged = try #require(GIFPlayback.Target.preview(1024).quality(pressure: .critical))
+    #expect(enlarged.pixels == 1024 && enlarged.minimumInterval == .zero)
+
+    var pixels = 800
+    var heights: [Int] = []
+    var costs: [Int] = []
+    let playback = Task {
+        await GIFPlayback.play(url, target: .tile { pixels }, pool: pool) { frame in
+            heights.append(frame.height)
+            costs.append(frame.bytesPerRow * frame.height)
+            switch heights.count {
+            case 1: pool.pressure = .warning
+            case 2: pool.pressure = .critical
+            case 3: pool.pressure = .normal
+            case 4: pixels = 160
+            default: break
+            }
+        }
+    }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while heights.count < 5 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    playback.cancel()
+    _ = await playback.value
+    try #require(heights.prefix(5) == [640, 320, 192, 640, 160])
+    #expect(costs[1] <= costs[0] / 4)
+    #expect(costs[2] < costs[1])
+    #expect(costs[3] == costs[0])
+    #expect(costs[4] < costs[2])
+}
+
+@MainActor
+@Test func gifBurstSkipsOffscreenAndCancelledTilesThenResumesVisibleOnes() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url)
+    let pool = GIFDecodePool()
+    for _ in 0..<4 { try #require(await pool.acquire(preview: false)) }
+    var visible = Set(0..<24)
+    var displayed = Set<Int>()
+    let tasks = (0..<24).map { index in
+        Task {
+            await GIFPlayback.play(url, target: .tile { visible.contains(index) ? 32 : nil }, pool: pool) { _ in
+                displayed.insert(index)
+            }
+        }
+    }
+    defer { for task in tasks { task.cancel() } }
+    func wait(until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(ready())
+    }
+    try await wait { pool.waitingCount == 24 }
+    for task in tasks.prefix(8) { task.cancel() }
+    visible = Set(16..<24)
+    try await wait { pool.waitingCount == 16 }
+    for _ in 0..<4 { pool.release() }
+    try await wait { displayed.isSuperset(of: visible) }
+    #expect(displayed == visible)
+    visible = Set(0..<24)
+    try await wait { displayed.count >= 16 }
+    for task in tasks { task.cancel() }
+    for task in tasks { _ = await task.value }
+    #expect(displayed == Set(8..<24))
+    #expect(pool.waitingCount == 0)
 }
 
 @MainActor
@@ -28,7 +167,7 @@ private func makeGIF(_ url: URL) throws {
     try makeGIF(url)
     var frames: [CGImage] = []
     let playback = Task {
-        await GIFPlayback.play(url, maxPixels: 32) { frames.append($0) }
+        await GIFPlayback.play(url, target: .preview(32)) { frames.append($0) }
     }
     let deadline = ContinuousClock.now + .seconds(3)
     while frames.count < 3 && ContinuousClock.now < deadline {

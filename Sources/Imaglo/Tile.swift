@@ -113,17 +113,29 @@ final class Tile: NSCollectionViewItem {
         movie?.suspended = !enabled
         animation?.cancel()
         animation = nil
-        guard enabled, let request = current, thumbnail != nil, FolderMedia.gifs.includes(request.url) else { return }
+        guard let request = current, thumbnail != nil, FolderMedia.gifs.includes(request.url) else { return }
+        guard enabled else {
+            photo.contents = thumbnail
+            return
+        }
         animation = Task(priority: .utility) { [weak self] in
-            _ = await GIFPlayback.play(request.url, maxPixels: 640, visible: {
-                guard let surface = self?.surface, let window = surface.window else { return false }
-                return window.occlusionState.contains(.visible) && !surface.visibleRect.isEmpty &&
-                    !surface.isHiddenOrHasHiddenAncestor
+            _ = await GIFPlayback.play(request.url, target: .tile { [weak self] in
+                guard let self, accepts(request), let window = surface.window,
+                      window.occlusionState.contains(.visible), !surface.visibleRect.isEmpty,
+                      !surface.isHiddenOrHasHiddenAncestor, let thumbnail else { return nil }
+                return Self.gifPixels(size: surface.bounds.size, scale: window.backingScaleFactor,
+                                      image: thumbnail, square: square)
             }) { frame in
                 guard let self, self.accepts(request) else { return }
                 self.photo.contents = frame
             }
         }
+    }
+
+    static func gifPixels(size: CGSize, scale: CGFloat, image: CGImage, square: Bool) -> Int {
+        let x = size.width / CGFloat(image.width), y = size.height / CGFloat(image.height)
+        let factor = square ? max(x, y) : min(x, y)
+        return max(1, Int(ceil(CGFloat(max(image.width, image.height)) * factor * scale)))
     }
 
     func show(_ url: URL, square: Bool, thumbnail: CGImage? = nil, animate: Bool = true,

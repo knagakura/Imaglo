@@ -138,7 +138,7 @@ import QuickLookThumbnailing
             return await MoviePlayback.poster(url, maxPixels: 640)
         }
         if FolderMedia.gifs.includes(url) {
-            return await PreviewDecoder.load(url, maxPixels: 640)
+            return await GIFPlayback.poster(url)
         }
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 320, height: 320),
                                                    scale: 2, representationTypes: .thumbnail)

@@ -157,7 +157,7 @@ private struct PreviewImage: View {
         }
         .task(id: pixels) {
             if FolderMedia.gifs.includes(url) {
-                let success = await GIFPlayback.play(url, maxPixels: pixels) { frame in
+                let success = await GIFPlayback.play(url, target: .preview(pixels)) { frame in
                     if !Task.isCancelled { image = frame }
                 }
                 if !Task.isCancelled { failed = !success }

@@ -167,6 +167,9 @@ flowchart TD
     grid --> tile["Tile"]
     tile --> thumbnails["ThumbnailQueue · Quick Look, Image I/O, AVFoundation"]
     tile -->|Square view| focus["FaceFocus · Vision"]
+    tile --> gifs["GIFPlayback · Image I/O"]
+    preview --> gifs
+    thumbnails -->|GIF posters| gifs
 ```
 
 [**GalleryCore**](Sources/GalleryCore) handles folder scans, layout calculations, crop geometry, and [manual ordering](Sources/GalleryCore/ManualOrder.swift). Each window has its own [**GallerySession**](Sources/Imaglo/GallerySession.swift) for navigation, search, shuffle, and scroll positions. A refresh keeps the old gallery visible until the current scan can replace the file list and grouped rows together.
@@ -176,6 +179,8 @@ flowchart TD
 [**ThumbnailPrefetch**](Sources/Imaglo/ThumbnailPrefetch.swift) looks roughly one viewport ahead in the direction of travel, up to 40 thumbnails in the main grid. Masonry can use their aspect ratios before the tiles appear. [**RowPrefetch**](Sources/Imaglo/RowPrefetch.swift) prepares the first few images of upcoming days or chats, while each horizontal row handles its own side scrolling. Only two of the four read slots can start speculative work. Visible tiles take priority and can join a read already in progress.
 
 Looking ahead and scrolling back share one in-memory cache targeting 96 MiB and 192 entries. macOS can evict entries earlier under memory pressure. A successful refresh starts a new snapshot, so even files replaced at the same path get a fresh read when requested.
+
+[**GIF playback**](Sources/Imaglo/GIFPlayback.swift) sizes frames to the tile and display scale. Posters, animations, and full previews share [four decode slots](Sources/Imaglo/GIFDecodePool.swift), with previews first in line. Each animation keeps frame timings rather than decoded copies of the whole loop. If decoding falls behind, playback skips to the current frame. Under memory pressure, the gallery reduces resolution and frame rate without lowering preview quality.
 
 ### What gets saved
 
