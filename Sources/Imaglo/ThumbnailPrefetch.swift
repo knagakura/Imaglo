@@ -12,8 +12,16 @@ import GalleryCore
 
     init(queue: ThumbnailQueue = .shared) { self.queue = queue }
 
+    private func release(_ request: ImageRequest) {
+        queue.cancel(request)
+        if let snapshotID, FolderMedia.gifs.includes(request.url),
+           let image = queue.cached(request.url, snapshotID: snapshotID) {
+            queue.discardGIFPoster(request.url, matching: image)
+        }
+    }
+
     func cancel() {
-        for request in requests.values { queue.cancel(request) }
+        for request in requests.values { release(request) }
         requests.removeAll()
         snapshotID = nil
         previousOffset = nil
@@ -43,7 +51,7 @@ import GalleryCore
                 measured: ((Int, URL, CGFloat) -> Void)? = nil) {
         let next = Set(files)
         for (url, request) in requests where self.snapshotID != snapshotID || !next.contains(url) {
-            queue.cancel(request)
+            release(request)
             requests[url] = nil
         }
         self.snapshotID = snapshotID

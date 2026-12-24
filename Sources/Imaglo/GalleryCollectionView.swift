@@ -49,6 +49,11 @@ final class GalleryCollectionView: NSCollectionView {
     private let insertionLine = CALayer()
     private var lastPress: (path: IndexPath, selection: Set<IndexPath>)?
 
+    override func layout() {
+        super.layout()
+        (dataSource as? CollectionGrid.Source)?.finishThumbnailTransfer()
+    }
+
     func beginReorder(number: Int, indices: IndexSet) {
         endReorder()
         guard (dataSource as? CollectionGrid.Source)?.model.canReorder != false else { return }

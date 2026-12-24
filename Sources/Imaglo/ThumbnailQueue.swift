@@ -57,6 +57,11 @@ import QuickLookThumbnailing
         return entry.image
     }
 
+    func discardGIFPoster(_ url: URL, matching image: CGImage) {
+        guard FolderMedia.gifs.includes(url), cache.object(forKey: url as NSURL)?.image === image else { return }
+        cache.removeObject(forKey: url as NSURL)
+    }
+
     func enqueue(_ request: ImageRequest, snapshotID: UUID? = nil, prefetch: Bool = false,
                  deliver: @escaping (CGImage?) -> Void) {
         let url = request.url

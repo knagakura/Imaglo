@@ -155,6 +155,11 @@ struct CollectionGrid: NSViewRepresentable {
             })
         }
 
+        func finishThumbnailTransfer() {
+            // Only the first layout after a reload needs the old visible tiles.
+            if !retained.isEmpty { retained.removeAll() }
+        }
+
         var ratios = [URL: CGFloat]()
         private var tallestRatio: CGFloat?
         var rowRatio: CGFloat {
@@ -169,6 +174,7 @@ struct CollectionGrid: NSViewRepresentable {
 
         func stop() {
             stopped = true
+            retained.removeAll()
             pendingLayout?.cancel()
             pendingLayout = nil
             pendingPrefetch?.cancel()

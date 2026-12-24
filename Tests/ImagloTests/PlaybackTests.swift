@@ -21,7 +21,7 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     try #require(CGImageDestinationFinalize(destination))
 }
 
-@Test func gifTimelineSkipsLateFramesAndReadsEachDelayOnce() throws {
+@Test func gifPreviewTimelineSkipsLateFramesAndReadsEachDelayOnce() throws {
     var timeline = GIFTimeline(count: 4)
     var reads = [Int]()
     func delay(_ index: Int) -> Double {
@@ -38,6 +38,56 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
         #expect(frame.remaining > .zero)
     }
     #expect(reads == [0, 1, 2, 3])
+}
+
+@Test func gifLoadRespondsToSustainedWorkAndRecoversWithoutCountingTiles() {
+    var load = GIFLoad()
+    var time = ContinuousClock.now
+    func sample(_ cost: Int, queue: Int = 0) -> Duration {
+        time += .milliseconds(10)
+        let admitted = time - .milliseconds(cost)
+        return load.interval(requested: admitted - .milliseconds(queue), admitted: admitted, finished: time,
+                             native: .milliseconds(60), minimum: .zero)
+    }
+    // 100 frames/s, including one isolated stall, with plenty of capacity left.
+    for _ in 0..<99 { _ = sample(1) }
+    #expect(sample(40, queue: 30) == .milliseconds(60))
+    // Four slots occupied for 36 ms each per 40 ms of wall time.
+    for _ in 0..<100 { _ = sample(36) }
+    #expect(sample(36) > .milliseconds(60))
+    for _ in 0..<500 { _ = sample(1) }
+    #expect(sample(1) == .milliseconds(60))
+    // A backlog can make frames late even when individual reads are cheap.
+    for _ in 0..<100 { _ = sample(2, queue: 80) }
+    #expect(load.stretch > 1)
+    time += .seconds(3)
+    #expect(sample(1) == .milliseconds(60))
+}
+
+@MainActor
+@Test func gifEveryVisibleTileKeepsAnimatingInOrderUnderPressure() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url)
+    let poster = try #require(await GIFPlayback.poster(url))
+    let pool = GIFDecodePool()
+    pool.pressure = .critical
+    var frames = Array(repeating: [Bool](), count: 36)
+    let tasks = frames.indices.map { i in
+        Task {
+            await GIFPlayback.play(url, target: .tile { 32 }, poster: poster, pool: pool) { image in
+                frames[i].append(image === poster)
+            }
+        }
+    }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while frames.contains(where: { $0.count < 4 }) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    for task in tasks { task.cancel() }
+    for task in tasks { _ = await task.value }
+    #expect(frames.allSatisfy { $0.prefix(4) == [true, false, true, false] })
+    #expect(pool.waitingCount == 0)
 }
 
 @MainActor
@@ -84,6 +134,7 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     try await Task.detached { try makeGIF(url, width: 512, height: 1024) }.value
     let pool = GIFDecodePool()
     let poster = try #require(await GIFPlayback.poster(url))
+    #expect(poster.height <= 256)
     let size = CGSize(width: 80, height: 80)
     #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: true) == 320)
     #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: false) == 160)
@@ -119,6 +170,40 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     #expect(costs[2] < costs[1])
     #expect(costs[3] == costs[0])
     #expect(costs[4] < costs[2])
+    #expect(poster.bytesPerRow * poster.height <= costs[0] / 5)
+}
+
+@MainActor
+@Test func gifPostersLeaveCacheOnScrollAndPrefetchCancellationButNotOnOldResults() async throws {
+    _ = NSApplication.shared
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url)
+    let queue = ThumbnailQueue()
+    let tile = Tile(thumbnails: queue)
+    let prefetch = ThumbnailPrefetch(queue: queue)
+    let id = UUID()
+    func wait() async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !queue.isIdle && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        try #require(queue.isIdle)
+    }
+    prefetch.update([url][...], snapshotID: id)
+    try await wait()
+    let old = try #require(queue.cached(url, snapshotID: id))
+    prefetch.cancel()
+    #expect(queue.cached(url, snapshotID: id) == nil)
+    let next = UUID()
+    tile.show(url, square: false, snapshotID: next) { _, _ in }
+    try await wait()
+    let current = try #require(tile.thumbnail)
+    queue.discardGIFPoster(url, matching: old)
+    #expect(queue.cached(url, snapshotID: next) === current)
+    tile.prepareForReuse()
+    #expect(tile.thumbnail == nil && tile.animation == nil)
+    #expect(queue.cached(url, snapshotID: next) == nil)
 }
 
 @MainActor

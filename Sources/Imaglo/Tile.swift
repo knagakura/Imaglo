@@ -113,19 +113,24 @@ final class Tile: NSCollectionViewItem {
         movie?.suspended = !enabled
         animation?.cancel()
         animation = nil
-        guard let request = current, thumbnail != nil, FolderMedia.gifs.includes(request.url) else { return }
+        guard let request = current, let poster = thumbnail, FolderMedia.gifs.includes(request.url) else { return }
         guard enabled else {
             photo.contents = thumbnail
             return
         }
         animation = Task(priority: .utility) { [weak self] in
             _ = await GIFPlayback.play(request.url, target: .tile { [weak self] in
-                guard let self, accepts(request), let window = surface.window,
+                guard let self, accepts(request) else { return nil }
+                guard let window = surface.window,
                       window.occlusionState.contains(.visible), !surface.visibleRect.isEmpty,
-                      !surface.isHiddenOrHasHiddenAncestor, let thumbnail else { return nil }
+                      !surface.isHiddenOrHasHiddenAncestor else {
+                    // A clipped horizontal row can remain mounted after it leaves the viewport.
+                    if photo.contents as AnyObject? !== poster { photo.contents = poster }
+                    return nil
+                }
                 return Self.gifPixels(size: surface.bounds.size, scale: window.backingScaleFactor,
-                                      image: thumbnail, square: square)
-            }) { frame in
+                                      image: poster, square: square)
+            }, poster: poster) { frame in
                 guard let self, self.accepts(request) else { return }
                 self.photo.contents = frame
             }
@@ -182,6 +187,7 @@ final class Tile: NSCollectionViewItem {
         guard let request = current else { return }
         current = nil
         thumbnails.cancel(request)
+        if let thumbnail { thumbnails.discardGIFPoster(request.url, matching: thumbnail) }
         cropTask?.cancel()
         cropTask = nil
         animation?.cancel()

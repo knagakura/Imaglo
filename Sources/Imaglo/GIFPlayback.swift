@@ -23,6 +23,11 @@ struct GIFTimeline {
 
     init(count: Int) { self.count = count }
 
+    func nextPosition(after index: Int?) -> Duration {
+        guard let index, index + 1 < count else { return .zero }
+        return ends[index]
+    }
+
     mutating func frame(at elapsed: Duration, delay: (Int) -> Double) -> (index: Int, remaining: Duration)? {
         while ends.count < count && (ends.last ?? .zero) <= elapsed {
             guard !Task.isCancelled else { return nil }
@@ -44,7 +49,8 @@ struct GIFTimeline {
 private actor GIFDecoder {
     struct Frame {
         let image: CGImage?
-        let deadline: ContinuousClock.Instant?
+        let sampled: ContinuousClock.Instant
+        let duration: Duration?
     }
 
     private let url: URL
@@ -55,7 +61,7 @@ private actor GIFDecoder {
 
     init(_ url: URL) { self.url = url }
 
-    func next(_ quality: GIFQuality) -> Frame? {
+    func next(_ quality: GIFQuality, preview: Bool, poster: CGImage?) -> Frame? {
         guard !Task.isCancelled else { return nil }
         if source == nil {
             let options = [kCGImageSourceShouldCache: false] as CFDictionary
@@ -64,9 +70,9 @@ private actor GIFDecoder {
             timeline = GIFTimeline(count: CGImageSourceGetCount(opened))
         }
         guard let source else { return nil }
-        // Sample time after queueing. A late decode must not shift the rest of the loop.
+        // Preview follows the clock. Tiles advance by one frame even when queued.
         let now = ContinuousClock.now
-        let elapsed = (start ?? now).duration(to: now)
+        let elapsed = preview ? (start ?? now).duration(to: now) : timeline.nextPosition(after: last?.index)
         if start == nil { start = now }
         guard let frame = timeline.frame(at: elapsed, delay: { index in
             autoreleasepool {
@@ -77,15 +83,31 @@ private actor GIFDecoder {
             }
         }), !Task.isCancelled else { return nil }
         if last?.index == frame.index && last?.pixels == quality.pixels {
-            // A throttled tick can land on the same frame, even a whole loop later.
-            return Frame(image: nil, deadline: now + frame.remaining)
+            return Frame(image: nil, sampled: now, duration: frame.remaining)
         }
-        guard let image = autoreleasepool(invoking: {
-            PreviewDecoder.frame(source, index: frame.index, maxPixels: quality.pixels)
-        }) else { return nil }
+        let reusable = frame.index == 0 && !preview ? poster : nil
+        let image: CGImage?
+        if let reusable, max(reusable.width, reusable.height) >= quality.pixels {
+            image = reusable
+        } else {
+            image = autoreleasepool {
+                PreviewDecoder.frame(source, index: frame.index, maxPixels: quality.pixels)
+            }
+        }
+        guard let image else { return nil }
         last = (frame.index, quality.pixels)
-        let deadline = now + max(frame.remaining, quality.minimumInterval)
-        return Frame(image: image, deadline: timeline.count == 1 ? nil : deadline)
+        return Frame(image: image, sampled: now, duration: timeline.count == 1 ? nil : frame.remaining)
+    }
+
+    nonisolated static func poster(_ url: URL, maxPixels: Int) async -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard !Task.isCancelled,
+              let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return nil }
+        // An animated tile replaces the poster with display-sized frames once visible.
+        let pixels = CGImageSourceGetCount(source) > 1 ? min(256, maxPixels) : maxPixels
+        return autoreleasepool {
+            PreviewDecoder.frame(source, index: 0, maxPixels: pixels)
+        }
     }
 }
 
@@ -113,10 +135,10 @@ enum GIFPlayback {
         guard await pool.acquire(preview: false) else { return nil }
         defer { pool.release() }
         let quality = GIFQuality.tile(pixels: 640, pressure: pool.pressure)
-        return await PreviewDecoder.load(url, maxPixels: quality.pixels)
+        return await GIFDecoder.poster(url, maxPixels: quality.pixels)
     }
 
-    static func play(_ url: URL, target: Target, pool: GIFDecodePool = .shared,
+    static func play(_ url: URL, target: Target, poster: CGImage? = nil, pool: GIFDecodePool = .shared,
                      display: (CGImage) -> Void) async -> Bool {
         var decoder: GIFDecoder?
         while !Task.isCancelled {
@@ -124,25 +146,38 @@ enum GIFPlayback {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { break }
                 continue
             }
+            let requested = ContinuousClock.now
+            let admitted: ContinuousClock.Instant
             let frame: GIFDecoder.Frame?
             do {
                 guard await pool.acquire(preview: target.isPreview) else { return false }
                 defer { pool.release() }
+                admitted = .now
                 guard !Task.isCancelled, let quality = target.quality(pressure: pool.pressure) else {
                     decoder = nil
                     continue
                 }
                 let stream = decoder ?? GIFDecoder(url)
                 decoder = stream
-                frame = await stream.next(quality)
+                frame = await stream.next(quality, preview: target.isPreview, poster: poster)
             }
             guard let frame, !Task.isCancelled else { return false }
-            guard target.quality(pressure: pool.pressure) != nil else {
+            guard let current = target.quality(pressure: pool.pressure) else {
                 decoder = nil
                 continue
             }
             if let image = frame.image { display(image) }
-            guard let deadline = frame.deadline else { return true }
+            guard let duration = frame.duration else { return true }
+            let deadline: ContinuousClock.Instant
+            if target.isPreview {
+                deadline = frame.sampled + duration
+            } else {
+                let now = ContinuousClock.now
+                let interval = pool.load.interval(requested: requested, admitted: admitted, finished: now,
+                                                  native: duration, minimum: current.minimumInterval)
+                // Never rush through a backlog of overdue frames.
+                deadline = max(requested + interval, now + interval / 3)
+            }
             do { try await Task.sleep(until: deadline, clock: .continuous) }
             catch { break }
         }
