@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import QuartzCore
 
 // Read each delay only when playback reaches it. Keep timing, never a bitmap array.
 struct GIFTimeline {
@@ -8,13 +9,16 @@ struct GIFTimeline {
 
     init(count: Int) { self.count = count }
 
+    static func duration(_ seconds: Double) -> Duration {
+        // One centisecond is a valid GIF delay. Only replace invalid timings.
+        guard seconds.isFinite, seconds >= 0.01, seconds <= 655.35 else { return .milliseconds(100) }
+        return .milliseconds(Int((seconds * 100).rounded()) * 10)
+    }
+
     mutating func frame(at elapsed: Duration, delay: (Int) -> Double) -> (index: Int, remaining: Duration)? {
         while ends.count < count && (ends.last ?? .zero) <= elapsed {
             guard !Task.isCancelled else { return nil }
-            let seconds = delay(ends.count)
-            let duration = seconds.isFinite && seconds >= 0.011 && seconds <= 655.35 ? seconds : 0.1
-            // GIF delays are encoded in hundredths. Keep exact boundaries when scheduling ahead.
-            ends.append((ends.last ?? .zero) + .milliseconds(Int((duration * 1000).rounded())))
+            ends.append((ends.last ?? .zero) + Self.duration(delay(ends.count)))
         }
         guard let end = ends.last else { return nil }
         let position = elapsed < end ? elapsed : elapsed - end * Int(elapsed / end)
@@ -24,6 +28,20 @@ struct GIFTimeline {
             if ends[mid] <= position { low = mid + 1 } else { high = mid }
         }
         return (low, ends[low] - position)
+    }
+}
+
+enum GIFSource {
+    static func open(_ url: URL) -> CGImageSource? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        return CGImageSourceCreateWithURL(url as CFURL, options)
+    }
+
+    static func delay(_ source: CGImageSource, _ index: Int) -> Double {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        return gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
+            ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1
     }
 }
 
@@ -46,20 +64,14 @@ private actor GIFDecoder {
     func frame(at elapsed: Duration, pixels: Int, poster: CGImage?, keepLoop: Bool) -> Frame? {
         guard !Task.isCancelled else { return nil }
         if source == nil {
-            let options = [kCGImageSourceShouldCache: false] as CFDictionary
-            guard let opened = CGImageSourceCreateWithURL(url as CFURL, options) else { return nil }
+            guard let opened = GIFSource.open(url) else { return nil }
             source = opened
             timeline = GIFTimeline(count: CGImageSourceGetCount(opened))
         }
         guard let source else { return nil }
         if !keepLoop || last?.pixels != pixels { loop.removeAll() }
         guard let frame = timeline.frame(at: elapsed, delay: { index in
-            autoreleasepool {
-                let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
-                let gif = properties?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-                return gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double
-                    ?? gif?[kCGImagePropertyGIFDelayTime] as? Double ?? 0.1
-            }
+            autoreleasepool { GIFSource.delay(source, index) }
         }), !Task.isCancelled else { return nil }
         if last?.index == frame.index && last?.pixels == pixels {
             return Frame(image: nil, remaining: frame.remaining, buffered: loop.count == timeline.count)
@@ -86,9 +98,7 @@ private actor GIFDecoder {
     }
 
     nonisolated static func poster(_ url: URL, maxPixels: Int) async -> CGImage? {
-        let options = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard !Task.isCancelled,
-              let source = CGImageSourceCreateWithURL(url as CFURL, options) else { return nil }
+        guard !Task.isCancelled, let source = GIFSource.open(url) else { return nil }
         // An animated tile replaces the poster with display-sized frames once visible.
         let pixels = CGImageSourceGetCount(source) > 1 ? min(256, maxPixels) : maxPixels
         return autoreleasepool {
@@ -135,13 +145,18 @@ enum GIFPlayback {
     }
 
     static func play(_ url: URL, target: Target, poster: CGImage? = nil, pool: GIFDecodePool = .shared,
+                     layer: CALayer? = nil,
                      display: (CGImage) -> Void) async -> Bool {
         while !Task.isCancelled {
-            guard target.pixels != nil else {
+            guard let pixels = target.pixels else {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
                 continue
             }
-            if let result = await playVisible(url, target: target, poster: poster, pool: pool, display: display) {
+            if let layer, await playLoop(url, target: target, pixels: pixels, pool: pool, layer: layer) {
+                continue
+            }
+            if let result = await playVisible(url, target: target, poster: poster, pool: pool,
+                                              streamingSize: layer == nil ? nil : pixels, display: display) {
                 return result
             }
         }
@@ -150,13 +165,15 @@ enum GIFPlayback {
 
     // Leaving this scope drops the decoder, buffered frames and pending presentation together.
     private static func playVisible(_ url: URL, target: Target, poster: CGImage?,
-                                    pool: GIFDecodePool, display: (CGImage) -> Void) async -> Bool? {
+                                    pool: GIFDecodePool, streamingSize: Int?,
+                                    display: (CGImage) -> Void) async -> Bool? {
         let decoder = GIFDecoder(url)
         var origin: ContinuousClock.Instant?
         var due: ContinuousClock.Instant?
         var bufferedPixels: Int?
         while !Task.isCancelled {
             guard let pixels = target.pixels else { return nil }
+            if let streamingSize, streamingSize != pixels { return nil }
             let scheduled: ContinuousClock.Instant
             let frame: GIFDecoder.Frame?
             do {
@@ -172,7 +189,7 @@ enum GIFPlayback {
                 let now = ContinuousClock.now
                 scheduled = max(due ?? now, now)
                 frame = await decoder.frame(at: origin.map { scheduled - $0 } ?? .zero, pixels: pixels,
-                                            poster: poster, keepLoop: pool.pressure == .normal)
+                                            poster: poster, keepLoop: streamingSize == nil && pool.pressure == .normal)
             }
             guard let frame, !Task.isCancelled else { return false }
             bufferedPixels = frame.buffered ? pixels : nil

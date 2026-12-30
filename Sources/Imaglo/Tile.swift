@@ -108,11 +108,17 @@ final class Tile: NSCollectionViewItem {
         return movie.detach()
     }
 
+    private func stopAnimation() {
+        guard let animation else { return }
+        animation.cancel()
+        self.animation = nil
+        photo.removeAnimation(forKey: GIFPlayback.loopKey)
+    }
+
     func setAnimation(_ enabled: Bool) {
         animate = enabled
         movie?.suspended = !enabled
-        animation?.cancel()
-        animation = nil
+        stopAnimation()
         guard let request = current, let poster = thumbnail, FolderMedia.gifs.includes(request.url) else { return }
         guard enabled else {
             photo.contents = thumbnail
@@ -130,7 +136,7 @@ final class Tile: NSCollectionViewItem {
                 }
                 return Self.gifPixels(size: surface.bounds.size, scale: window.backingScaleFactor,
                                       image: poster, square: square)
-            }, poster: poster) { frame in
+            }, poster: poster, layer: self?.photo) { frame in
                 guard let self, self.accepts(request) else { return }
                 self.photo.contents = frame
             }
@@ -190,8 +196,7 @@ final class Tile: NSCollectionViewItem {
         if let thumbnail { thumbnails.discardGIFPoster(request.url, matching: thumbnail) }
         cropTask?.cancel()
         cropTask = nil
-        animation?.cancel()
-        animation = nil
+        stopAnimation()
         detachMovie()?.stop()
         thumbnail = nil
     }

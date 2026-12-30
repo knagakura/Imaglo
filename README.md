@@ -172,6 +172,7 @@ flowchart TD
     tile --> thumbnails["ThumbnailQueue · Quick Look, Image I/O, AVFoundation"]
     tile -->|Square view| focus["FaceFocus · Vision"]
     tile --> gifs["GIFPlayback · Image I/O"]
+    gifs --> loops["Visible loops · Core Animation"]
     preview --> gifs
     thumbnails -->|GIF posters| gifs
 ```
@@ -184,9 +185,9 @@ flowchart TD
 
 Looking ahead and scrolling back share one in-memory cache targeting 96 MiB and 192 entries. macOS can evict entries earlier under memory pressure. A successful refresh starts a new snapshot, so even files replaced at the same path get a fresh read when requested.
 
-[**GIF playback**](Sources/Imaglo/GIFPlayback.swift) follows the original frame timings in every visible tile and in the full preview. The [four decode slots](Sources/Imaglo/GIFDecodePool.swift) limit concurrent work, not the number of animations. Imaglo prepares the next frame while the current one is visible. When decoding falls behind, it skips to the current playback time instead of slowing down the gallery.
+[**GIF playback**](Sources/Imaglo/GIFPlayback.swift) follows each file's own timing at 1×, including 10 ms frames. The [four decode slots](Sources/Imaglo/GIFDecodePool.swift) limit concurrent work, not the number of animations. Visible tiles decode frames in file order, then [Core Animation](Sources/Imaglo/GIFLoop.swift) repeats the sequence without a per-frame UI timer or another pass through Image I/O.
 
-Frames are sized for the display. Short loops can reuse up to 16 MiB of decoded frames per visible GIF. Memory pressure drops that extra buffer without imposing a lower frame rate or resolution. Offscreen tiles release their playback buffers. Only small posters are used for gallery lookahead.
+Imaglo tries original pixels first, then display-sized frames. Resident loops share a decoded-pixel budget of one sixth of physical memory, capped at 3 GiB total and 128 MiB per GIF. Larger animations stream at display resolution. The full preview also streams, reusing small loops when memory allows. A late stream catches up to the original timeline instead of playing a backlog. Offscreen tiles release their loops; only small posters are used for lookahead.
 
 ### What gets saved
 

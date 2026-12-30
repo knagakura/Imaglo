@@ -2,20 +2,23 @@ import AppKit
 import AVFoundation
 import AVKit
 import ImageIO
+import Metal
 import SwiftUI
 import Testing
 @testable import Imaglo
 
-private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
+private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80, delays: [Double] = [0.06, 0.06]) throws {
     let canvas = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
         bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, 2, nil))
-    for red in [CGFloat(0), 1] {
-        canvas.setFillColor(red: red, green: 0, blue: 1 - red, alpha: 1)
+    let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, "com.compuserve.gif" as CFString, delays.count, nil))
+    for (index, seconds) in delays.enumerated() {
+        canvas.setFillColor(red: index % 3 == 1 ? 1 : 0, green: index % 3 == 2 ? 1 : 0,
+                            blue: index % 3 == 0 ? 1 : 0, alpha: 1)
         canvas.fill(CGRect(x: 0, y: 0, width: width, height: height))
         let image = try #require(canvas.makeImage())
-        let delay = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.06]]
+        let delay = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: seconds,
+                                                      kCGImagePropertyGIFUnclampedDelayTime: seconds]]
         CGImageDestinationAddImage(destination, image, delay as CFDictionary)
     }
     try #require(CGImageDestinationFinalize(destination))
@@ -26,7 +29,7 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     var reads = [Int]()
     func delay(_ index: Int) -> Double {
         reads.append(index)
-        return [0.06, 0.02, .nan, 0.01][index]
+        return [0.06, 0.02, .nan, 0][index]
     }
     #expect(timeline.frame(at: .zero, delay: delay)?.index == 0)
     #expect(reads == [0])
@@ -38,6 +41,211 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
         #expect(frame.remaining > .zero)
     }
     #expect(reads == [0, 1, 2, 3])
+}
+
+@Test func gifHonorsOneCentisecondFramesAcrossLoopBoundaries() throws {
+    var timeline = GIFTimeline(count: 3)
+    for (ms, index, remaining) in [(0, 0, 10), (10, 1, 30), (40, 2, 60), (100, 0, 10), (10_010, 1, 30)] {
+        let result = timeline.frame(at: .milliseconds(ms)) { [0.01, 0.03, 0.06][$0] }
+        let frame = try #require(result)
+        #expect(frame.index == index)
+        #expect(frame.remaining == .milliseconds(remaining))
+    }
+}
+
+@MainActor
+private func awaitGIF(_ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition() && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(condition())
+}
+
+// Unhosted layers lose their animations when the transaction commits.
+@MainActor
+private struct GIFCanvas {
+    let queue: MTLCommandQueue
+    let texture: MTLTexture
+    let renderer: CARenderer
+    let root = CALayer()
+
+    init(_ device: MTLDevice) throws {
+        queue = try #require(device.makeCommandQueue())
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 16, height: 16,
+                                                                mipmapped: false)
+        descriptor.storageMode = .shared
+        descriptor.usage = [.renderTarget, .shaderRead]
+        texture = try #require(device.makeTexture(descriptor: descriptor))
+        renderer = CARenderer(mtlTexture: texture, options: [kCARendererMetalCommandQueue: queue])
+        root.frame = CGRect(x: 0, y: 0, width: 16, height: 16)
+        renderer.layer = root
+        renderer.bounds = root.bounds
+    }
+
+    func makeLayer() -> CALayer {
+        let layer = CALayer()
+        layer.frame = root.bounds
+        layer.actions = ["contents": NSNull()]
+        root.addSublayer(layer)
+        return layer
+    }
+
+    func pixel(at time: CFTimeInterval) async throws -> [UInt8] {
+        renderer.beginFrame(atTime: time, timeStamp: nil)
+        renderer.addUpdate(root.bounds)
+        renderer.render()
+        renderer.endFrame()
+        let fence = try #require(queue.makeCommandBuffer())
+        await withCheckedContinuation { continuation in
+            fence.addCompletedHandler { _ in continuation.resume() }
+            fence.commit()
+        }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        texture.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(8, 8, 1, 1), mipmapLevel: 0)
+        return pixel
+    }
+}
+
+@MainActor
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func gifLayersPlayOriginalFramesAndReleaseTheirSlots() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url, delays: [0.01, 0.03, 0.06])
+    let pool = GIFDecodePool()
+    let canvas = try GIFCanvas(#require(MTLCreateSystemDefaultDevice()))
+    defer { canvas.renderer.layer = nil }
+    let layers = (0..<36).map { _ in canvas.makeLayer() }
+    var visible = Set(layers.indices)
+    let tasks = layers.enumerated().map { i, layer in
+        Task {
+            await GIFPlayback.play(url, target: .tile { visible.contains(i) ? 32 : nil },
+                                   pool: pool, layer: layer) { _ in Issue.record("Unexpected streaming") }
+        }
+    }
+    defer { tasks.forEach { $0.cancel() } }
+    let key = GIFPlayback.loopKey
+    try await awaitGIF { layers.allSatisfy { $0.animation(forKey: key) != nil } }
+    for layer in layers {
+        let animation = try #require(layer.animation(forKey: key) as? CAKeyframeAnimation)
+        #expect(animation.calculationMode == .discrete)
+        #expect(animation.keyTimes?.map(\.doubleValue) == [0, 0.1, 0.4, 1])
+        #expect(animation.duration == 0.1 && animation.speed == 1 && animation.repeatCount == .infinity)
+        let images = try #require(animation.values as? [CGImage])
+        #expect(images.map(\.height) == [80, 80, 80, 80])
+        #expect(images.first === images.last)
+    }
+    let bytes = pool.reservedBytes
+    #expect(bytes >= 36 * 3 * 40 * 80 * 4)
+    let start = try #require(layers[0].animation(forKey: key)?.beginTime)
+    layers[0].removeAnimation(forKey: key)
+    try await awaitGIF { layers[0].animation(forKey: key)?.beginTime == start }
+    // Resident loops do not hold any of the four ImageIO slots.
+    for _ in 0..<4 { try #require(await pool.acquire(preview: false)) }
+    #expect(pool.waitingCount == 0)
+    for _ in 0..<4 { pool.release() }
+    visible = Set(18..<36)
+    try await awaitGIF { pool.reservedBytes == bytes / 2 }
+    #expect(layers.prefix(18).allSatisfy { $0.animation(forKey: key) == nil })
+    #expect(layers.suffix(18).allSatisfy { $0.animation(forKey: key) != nil })
+    visible = Set(layers.indices)
+    try await awaitGIF { layers.allSatisfy { $0.animation(forKey: key) != nil } }
+    tasks.forEach { $0.cancel() }
+    for task in tasks { _ = await task.value }
+    #expect(pool.reservedBytes == 0)
+    #expect(layers.allSatisfy { $0.animation(forKey: key) == nil })
+}
+
+@MainActor
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func gifLayerRendersVariableDelaysAcrossLoops() async throws {
+    let canvas = try GIFCanvas(#require(MTLCreateSystemDefaultDevice()))
+    let layer = canvas.makeLayer()
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url, delays: [0.01, 0.03, 0.06])
+    let playback = Task {
+        await GIFPlayback.play(url, target: .tile { 32 }, pool: GIFDecodePool(), layer: layer) { _ in }
+    }
+    defer { playback.cancel() }
+    try await awaitGIF { layer.animation(forKey: GIFPlayback.loopKey) != nil }
+    let animation = try #require(layer.animation(forKey: GIFPlayback.loopKey))
+    CATransaction.flush()
+    for (ms, channel) in [(5, 0), (15, 2), (35, 2), (45, 1), (95, 1), (105, 0), (515, 2), (995, 1)] {
+        let pixel = try await canvas.pixel(at: animation.beginTime + Double(ms) / 1000)
+        #expect(pixel[channel] > 220, "At \(ms) ms: BGRA \(pixel)")
+        #expect(pixel[(channel + 1) % 3] < 50 && pixel[(channel + 2) % 3] < 50)
+    }
+    playback.cancel()
+    _ = await playback.value
+}
+
+@MainActor
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func gifLargeLoopSurvivesResizeAndDoesNotRemoveANewerAnimation() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try await Task.detached {
+        try makeGIF(url, width: 384, height: 384, delays: Array(repeating: 0.04, count: 32))
+    }.value
+    let pool = GIFDecodePool()
+    let canvas = try GIFCanvas(#require(MTLCreateSystemDefaultDevice()))
+    defer { canvas.renderer.layer = nil }
+    let layer = canvas.makeLayer()
+    let key = GIFPlayback.loopKey
+    var pixels = 320
+    let playback = Task {
+        await GIFPlayback.play(url, target: .tile { pixels }, pool: pool, layer: layer) { _ in
+            Issue.record("Expected the full loop")
+        }
+    }
+    defer { playback.cancel() }
+    try await awaitGIF { layer.animation(forKey: key) != nil }
+    let start = try #require(layer.animation(forKey: key)?.beginTime)
+    #expect(pool.reservedBytes >= 18 * 1024 * 1024)
+    pixels = 640
+    layer.removeAnimation(forKey: key)
+    try await awaitGIF { layer.animation(forKey: key)?.beginTime == start }
+    let replacement = CABasicAnimation(keyPath: "opacity")
+    replacement.duration = 10
+    replacement.beginTime = start + 1
+    layer.add(replacement, forKey: key)
+    playback.cancel()
+    _ = await playback.value
+    #expect(layer.animation(forKey: key)?.beginTime == replacement.beginTime)
+    #expect(pool.reservedBytes == 0)
+}
+
+@MainActor
+@Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+func gifUsesDisplayPixelsThenStreamsWhenTheLoopDoesNotFit() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url, width: 256, height: 512)
+    let pool = GIFDecodePool(loopBudget: 64 * 1024)
+    let canvas = try GIFCanvas(#require(MTLCreateSystemDefaultDevice()))
+    defer { canvas.renderer.layer = nil }
+    let layer = canvas.makeLayer()
+    var pixels = 64
+    var heights = [Int]()
+    let playback = Task {
+        await GIFPlayback.play(url, target: .tile { pixels }, pool: pool, layer: layer) { image in
+            heights.append(image.height)
+        }
+    }
+    defer { playback.cancel() }
+    let key = GIFPlayback.loopKey
+    try await awaitGIF { layer.animation(forKey: key) != nil }
+    let contents = try #require((layer.animation(forKey: key) as? CAKeyframeAnimation)?.values as? [CGImage])
+    #expect(contents.map(\.height) == [64, 64, 64])
+    #expect(pool.reservedBytes > 0 && pool.reservedBytes <= 64 * 1024)
+    pixels = 400
+    try await awaitGIF { heights.count >= 3 }
+    #expect(heights.allSatisfy { $0 == 400 })
+    #expect(layer.animation(forKey: key) == nil && pool.reservedBytes == 0)
+    playback.cancel()
+    _ = await playback.value
 }
 
 @MainActor

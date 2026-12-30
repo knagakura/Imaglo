@@ -30,6 +30,28 @@ final class GIFDecodePool {
     private var nextID = 0
     var waitingCount: Int { waiting.count }
 
+    // Charge the decoded pixels, not the compressed file size. A full pool
+    // means "stream this GIF", never "wait for another tile to disappear".
+    private let loopBudget: Int
+    private(set) var reservedBytes = 0
+    var availableBytes: Int {
+        min(128 * 1024 * 1024, loopBudget - reservedBytes)
+    }
+
+    init(loopBudget: Int = Int(min(ProcessInfo.processInfo.physicalMemory / 6, 3 * 1024 * 1024 * 1024))) {
+        self.loopBudget = loopBudget
+    }
+
+    func reserve(_ bytes: Int) -> Bool {
+        guard bytes > 0, bytes <= availableBytes else { return false }
+        reservedBytes += bytes
+        return true
+    }
+
+    func releaseBytes(_ bytes: Int) {
+        reservedBytes -= bytes
+    }
+
     func acquire(preview: Bool) async -> Bool {
         guard !Task.isCancelled else { return false }
         if active < 4 {
