@@ -18,7 +18,7 @@ class ChatRowPan: NSGestureRecognizer {
         super.mouseDown(with: event)
         guard event.clickCount == 1,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-              let grid = view as? NSCollectionView else {
+              let grid = view as? GalleryCollectionView, !grid.isTileButton(event) else {
             state = .failed
             return
         }

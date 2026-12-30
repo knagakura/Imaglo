@@ -29,6 +29,7 @@ private struct GalleryBrowser: View {
     @State var session: GallerySession
     @State var book: OrderBook
     @State private var transfer = ImageTransfer()
+    @State private var trashURL: URL?
     @State private var preview: PreviewTarget?
     @FocusState private var searching: Bool
     @AppStorage("tileWidth") private var size = TileSize.medium
@@ -46,7 +47,8 @@ private struct GalleryBrowser: View {
     }
 
     private var actions: ImageActions {
-        ImageActions(marks: session.catalog.marks, transfer: transfer, mark: session.catalog.toggle)
+        ImageActions(marks: session.catalog.marks, transfer: transfer,
+                     requestTrash: { trashURL = $0 }, mark: session.catalog.toggle)
     }
 
     private var shuffleActions: ImageActions {
@@ -89,6 +91,10 @@ private struct GalleryBrowser: View {
                 }
         }
         .frame(minWidth: 280, minHeight: 220)
+        .modifier(TrashConfirmation(url: $trashURL))
+        .onReceive(NotificationCenter.default.publisher(for: TrashItem.didMove)) { event in
+            if let url = event.object as? URL { session.didTrash(url) }
+        }
         .onChange(of: session.orderScope) { resetOrdering() }
         .alert("画像の印を保存できませんでした", isPresented: Binding(
             get: { session.catalog.error != nil }, set: { if !$0 { session.catalog.error = nil } }

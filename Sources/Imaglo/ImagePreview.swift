@@ -74,6 +74,7 @@ enum PreviewDecoder {
 struct ImagePreview: View {
     let target: PreviewTarget
     let actions: ImageActions
+    @State private var trashURL: URL?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var scale
 
@@ -107,15 +108,24 @@ struct ImagePreview: View {
                             .foregroundStyle(.white).padding(7).background(.black.opacity(0.55), in: Circle())
                             .keyboardShortcut("c").help(title)
                     }
-                    Button("お気に入り", systemImage: actions.marks.flags[url]?.contains(.favorite) == true ? "star.fill" : "star") {
+                    let favorite = actions.marks.flags[url]?.contains(.favorite) == true
+                    let title = favorite ? "お気に入りから削除" : "お気に入りに追加"
+                    Button(title, systemImage: favorite ? "star.fill" : "star") {
                         actions.mark(.favorite, [url])
                     }
                     .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
-                    .foregroundStyle(.yellow).padding(7).background(.black.opacity(0.55), in: Circle())
-                    .help("お気に入りを切り替え")
+                    .foregroundStyle(favorite ? Color.yellow : .white).padding(7)
+                    .background(.black.opacity(0.55), in: Circle()).help(title)
+                    Button("ゴミ箱に入れる", systemImage: "trash") { trashURL = url }
+                        .buttonStyle(.plain).labelStyle(.iconOnly).font(.title2)
+                        .foregroundStyle(.white).padding(7).background(.black.opacity(0.55), in: Circle())
+                        .help("ゴミ箱に入れる")
                 }.padding(12)
             }
             .copyFeedback(actions.transfer)
+            .modifier(TrashConfirmation(url: $trashURL) { moved in
+                if target.url == moved { dismiss() }
+            })
             .contextMenu {
                 ForEach(actions.commands(for: [url]), id: \.title) { command in
                     Button(command.title, systemImage: command.symbol) {

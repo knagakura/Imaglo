@@ -24,6 +24,24 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     try await test(session, store)
 }
 
+@Test @MainActor func trashRefreshSupersedesPendingScansAndUpdatesRows() async throws {
+    try await withSession { session, _ in
+        await session.loadContent(for: session.load.request)
+        let file = try #require(session.files.first)
+        let item = try await TrashItem.inspect(file)
+        session.refresh()
+        let previous = session.load.request
+        try await item.move { try FileManager.default.moveItem(at: $0, to: $0.appendingPathExtension("moved")) }
+        session.didTrash(file)
+        #expect(session.load.request != previous)
+        await session.loadContent(for: previous)
+        #expect(session.load.loading)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.count == 2 && !session.files.contains(file))
+        #expect(!session.visibleRows(for: .day).flatMap(\.images).contains(file))
+    }
+}
+
 @Test @MainActor func downloadsFoldersRememberTheViewAndIsolateMediaRowsAndStaleScans() async throws {
     try await withSession { original, _ in
         let library = original.library

@@ -16,7 +16,7 @@ final class Tile: NSCollectionViewItem {
     static let key = NSUserInterfaceItemIdentifier("image")
     private var current: ImageRequest?
     private var thumbnails = ThumbnailQueue.shared
-    private let surface = NSView()
+    private let surface = TileSurface()
     override var isSelected: Bool {
         didSet {
             surface.layer?.borderColor = NSColor.controlAccentColor.cgColor
@@ -24,7 +24,6 @@ final class Tile: NSCollectionViewItem {
         }
     }
     private let photo = CALayer()
-    private var badges: [CALayer] = []
 
     convenience init(thumbnails: ThumbnailQueue) {
         self.init(nibName: nil, bundle: nil)
@@ -37,26 +36,27 @@ final class Tile: NSCollectionViewItem {
 
     func setFlags(_ flags: ImageFlags) {
         self.flags = flags
-        guard !badges.isEmpty || !flags.isEmpty || isVideo else { return }
-        badges.forEach { $0.removeFromSuperlayer() }
-        badges.removeAll()
+        surface.updateFavorite(flags.contains(.favorite))
+        guard !surface.badges.isEmpty || flags.contains(.uploaded) || isVideo else { return }
+        surface.badges.forEach { $0.removeFromSuperlayer() }
+        surface.badges.removeAll()
         let symbols: [(Bool, String, NSColor)] = [
             (isVideo, movie?.playing == true ? "pause.fill" : "play.fill", .white),
-            (flags.contains(.favorite), "star.fill", .systemYellow),
             (flags.contains(.uploaded), "checkmark", .white)
         ]
         for (show, symbol, color) in symbols where show {
             let badge = CALayer()
-            badge.frame = CGRect(x: 6 + 24 * badges.count, y: 6, width: 20, height: 20)
             badge.backgroundColor = NSColor.black.withAlphaComponent(0.65).cgColor
-            badge.cornerRadius = 10
             badge.contentsGravity = .center
             badge.contentsScale = surface.window?.backingScaleFactor ?? 2
             let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-            badge.contents = icon?.withSymbolConfiguration(.init(paletteColors: [color]))
+            let style = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+                .applying(.init(paletteColors: [color]))
+            badge.contents = icon?.withSymbolConfiguration(style)
             surface.layer?.addSublayer(badge)
-            badges.append(badge)
+            surface.badges.append(badge)
         }
+        surface.needsLayout = true
     }
 
     override func loadView() {
@@ -67,7 +67,20 @@ final class Tile: NSCollectionViewItem {
         photo.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         photo.actions = ["contents": NSNull(), "contentsGravity": NSNull()]
         surface.layer?.addSublayer(photo)
+        surface.installButtons(target: self, action: #selector(performAction(_:)))
         view = surface
+    }
+
+    @objc private func performAction(_ button: TileButton) {
+        guard button.isCurrent, button.request == current, let url,
+              let grid = collectionView as? GalleryCollectionView,
+              let actions = grid.actions(for: self) else { return }
+        switch button {
+        case surface.copyButton: actions.transfer?.copy([url])
+        case surface.favoriteButton: actions.mark(.favorite, [url])
+        case surface.trashButton: actions.requestTrash?(url)
+        default: break
+        }
     }
 
     func crop(_ square: Bool) {
@@ -172,6 +185,7 @@ final class Tile: NSCollectionViewItem {
                               measured: @escaping (URL, CGFloat) -> Void) {
         let request = ImageRequest(url)
         current = request
+        surface.bind(request, video: isVideo)
         if let retained {
             display(retained)
             return
@@ -192,6 +206,7 @@ final class Tile: NSCollectionViewItem {
     private func endRequest() {
         guard let request = current else { return }
         current = nil
+        surface.bind(nil, video: false)
         thumbnails.cancel(request)
         if let thumbnail { thumbnails.discardGIFPoster(request.url, matching: thumbnail) }
         cropTask?.cancel()

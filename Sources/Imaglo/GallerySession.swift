@@ -194,6 +194,13 @@ final class GallerySession {
         load.refresh()
     }
 
+    func didTrash(_ url: URL) {
+        guard load.loading || files.contains(url) else { return }
+        pull.cancel()
+        // A scan started before the move must not put the item back.
+        load.refresh(replacingPending: true)
+    }
+
     func loadContent(for request: UUID) async {
         guard accepts(request) else { return }
         if section == .folder && folder == nil {

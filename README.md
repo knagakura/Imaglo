@@ -132,6 +132,8 @@ Use the **sort menu** to switch between manual order, newest first, and natural 
 
 ## Controls
 
+**Copy**, **Favorite**, and **Move to Trash** are always visible in the upper-right corner of a tile or full preview. Each button acts only on that item, even in a multiple selection. The star turns yellow for favorites. Moving a file to the macOS Trash requires confirmation and affects the original file. Use Hide instead to keep it on disk in its current location.
+
 Refreshing keeps the gallery in view. Pull down at the top until the arrow changes color, then release. Supported trackpads give a single tactile cue. Pull back before releasing to cancel. A small spinner appears at the top while Imaglo checks for changes. If the scan fails, you can retry without losing the current view.
 
 | Action | Mouse or keyboard |

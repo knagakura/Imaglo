@@ -108,6 +108,7 @@ struct ImageCommand {
 struct ImageActions {
     var marks = MarkSnapshot.empty
     var transfer: ImageTransfer?
+    var requestTrash: ((URL) -> Void)?
     var showInGallery: ((URL) -> Void)?
     var exitShuffle: (() -> Void)?
     var mark: (ImageFlags, [URL]) -> Void = { _, _ in }

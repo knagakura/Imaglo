@@ -61,6 +61,13 @@ public actor MarkStore {
                 if let url = try? URL(resolvingBookmarkData: data, options: [.withoutUI, .withoutMounting],
                                       relativeTo: nil, bookmarkDataIsStale: &stale) {
                     let parent = record.url.deletingLastPathComponent()
+                    // A bookmark can follow a trashed file. Keep its marks for
+                    // Put Back, but never browse the file inside the Trash.
+                    if url != record.url, Self.isInTrash(url) {
+                        missing.insert(record.url)
+                        resolved[record.url] = record
+                        continue
+                    }
                     let sameFolder = parent.resolvingSymlinksInPath() == url.deletingLastPathComponent().resolvingSymlinksInPath()
                     let resolvedURL = sameFolder ? parent.appendingPathComponent(url.lastPathComponent) : url
                     if stale || record.url != resolvedURL { record.bookmark = (try? url.bookmarkData()) ?? data }
@@ -76,6 +83,13 @@ public actor MarkStore {
         records = resolved
         unavailable = missing
         return snapshot(resolved)
+    }
+
+    private static func isInTrash(_ url: URL) -> Bool {
+        var relation: FileManager.URLRelationship = .other
+        try? FileManager.default.getRelationship(&relation, of: .trashDirectory,
+                                                 in: .userDomainMask, toItemAt: url)
+        return relation == .contains
     }
 
     public func toggle(_ flag: ImageFlags, for files: [URL]) throws -> MarkSnapshot {

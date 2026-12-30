@@ -17,6 +17,7 @@ final class VideoClick: NSGestureRecognizer {
         guard event.clickCount == 1,
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
               let grid = view as? GalleryCollectionView,
+              !grid.isTileButton(event),
               let path = grid.indexPathForItem(at: grid.convert(event.locationInWindow, from: nil)),
               let tile = grid.item(at: path) as? Tile, let request = tile.videoRequest else {
             state = .failed
@@ -48,6 +49,15 @@ final class GalleryCollectionView: NSCollectionView {
     private var drag: (number: Int, indices: IndexSet)?
     private let insertionLine = CALayer()
     private var lastPress: (path: IndexPath, selection: Set<IndexPath>)?
+
+    func isTileButton(_ event: NSEvent) -> Bool {
+        hitTest(superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) is TileButton
+    }
+
+    func actions(for tile: Tile) -> ImageActions? {
+        guard let path = indexPath(for: tile), currentTile(at: path) === tile else { return nil }
+        return (dataSource as? CollectionGrid.Source)?.model.actions
+    }
 
     override func layout() {
         super.layout()
