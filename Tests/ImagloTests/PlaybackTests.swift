@@ -40,28 +40,39 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     #expect(reads == [0, 1, 2, 3])
 }
 
-@Test func gifLoadRespondsToSustainedWorkAndRecoversWithoutCountingTiles() {
-    var load = GIFLoad()
-    var time = ContinuousClock.now
-    func sample(_ cost: Int, queue: Int = 0) -> Duration {
-        time += .milliseconds(10)
-        let admitted = time - .milliseconds(cost)
-        return load.interval(requested: admitted - .milliseconds(queue), admitted: admitted, finished: time,
-                             native: .milliseconds(60), minimum: .zero)
+@MainActor
+@Test func gifReusesShortLoopsOnlyWhileVisible() async throws {
+    let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try makeGIF(url)
+    var visible = true
+    weak var first: CGImage?
+    var reused = false
+    var count = 0
+    let pool = GIFDecodePool()
+    let playback = Task {
+        await GIFPlayback.play(url, target: .tile { visible ? 80 : nil }, pool: pool) { image in
+            count += 1
+            if count == 1 { first = image }
+            if count == 3 {
+                reused = image === first
+                visible = false
+            }
+        }
     }
-    // 100 frames/s, including one isolated stall, with plenty of capacity left.
-    for _ in 0..<99 { _ = sample(1) }
-    #expect(sample(40, queue: 30) == .milliseconds(60))
-    // Four slots occupied for 36 ms each per 40 ms of wall time.
-    for _ in 0..<100 { _ = sample(36) }
-    #expect(sample(36) > .milliseconds(60))
-    for _ in 0..<500 { _ = sample(1) }
-    #expect(sample(1) == .milliseconds(60))
-    // A backlog can make frames late even when individual reads are cheap.
-    for _ in 0..<100 { _ = sample(2, queue: 80) }
-    #expect(load.stretch > 1)
-    time += .seconds(3)
-    #expect(sample(1) == .milliseconds(60))
+    defer { playback.cancel() }
+    let deadline = ContinuousClock.now + .seconds(3)
+    while (count < 3 || first != nil) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(count == 3 && reused && first == nil)
+    visible = true
+    while count < 5 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(count >= 5)
+    playback.cancel()
+    _ = await playback.value
 }
 
 @MainActor
@@ -128,7 +139,7 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
 }
 
 @MainActor
-@Test func gifTileAdaptsToResizingAndMemoryPressureWithoutShrinkingPreview() async throws {
+@Test func gifPlaybackKeepsDisplayResolutionUnderPressureAndAdaptsToResize() async throws {
     let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
     defer { try? FileManager.default.removeItem(at: url) }
     try await Task.detached { try makeGIF(url, width: 512, height: 1024) }.value
@@ -138,18 +149,15 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     let size = CGSize(width: 80, height: 80)
     #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: true) == 320)
     #expect(Tile.gifPixels(size: size, scale: 2, image: poster, square: false) == 160)
-    #expect(GIFQuality.tile(pixels: 640, pressure: .warning).minimumInterval == .seconds(1.0 / 15))
-    #expect(GIFQuality.tile(pixels: 640, pressure: .critical).minimumInterval == .milliseconds(100))
-    let enlarged = try #require(GIFPlayback.Target.preview(1024).quality(pressure: .critical))
-    #expect(enlarged.pixels == 1024 && enlarged.minimumInterval == .zero)
+    #expect(GIFPlayback.Target.preview(1024).pixels == 1024)
 
     var pixels = 800
     var heights: [Int] = []
-    var costs: [Int] = []
+    var times: [ContinuousClock.Instant] = []
     let playback = Task {
         await GIFPlayback.play(url, target: .tile { pixels }, pool: pool) { frame in
             heights.append(frame.height)
-            costs.append(frame.bytesPerRow * frame.height)
+            times.append(.now)
             switch heights.count {
             case 1: pool.pressure = .warning
             case 2: pool.pressure = .critical
@@ -165,12 +173,8 @@ private func makeGIF(_ url: URL, width: Int = 40, height: Int = 80) throws {
     }
     playback.cancel()
     _ = await playback.value
-    try #require(heights.prefix(5) == [640, 320, 192, 640, 160])
-    #expect(costs[1] <= costs[0] / 4)
-    #expect(costs[2] < costs[1])
-    #expect(costs[3] == costs[0])
-    #expect(costs[4] < costs[2])
-    #expect(poster.bytesPerRow * poster.height <= costs[0] / 5)
+    try #require(heights.prefix(5) == [800, 800, 800, 800, 160])
+    #expect(times[3] - times[0] >= .milliseconds(175))
 }
 
 @MainActor

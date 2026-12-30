@@ -184,9 +184,9 @@ flowchart TD
 
 Looking ahead and scrolling back share one in-memory cache targeting 96 MiB and 192 entries. macOS can evict entries earlier under memory pressure. A successful refresh starts a new snapshot, so even files replaced at the same path get a fresh read when requested.
 
-[**GIF playback**](Sources/Imaglo/GIFPlayback.swift) sizes frames to the tile and display scale. Every visible GIF animates. The [four decode slots](Sources/Imaglo/GIFDecodePool.swift) limit concurrent work, not the number of animations. When the slots stay busy or frames arrive late, the gallery slows down instead of skipping frames or pausing some tiles. It returns to normal speed as demand falls. Full previews take priority and follow the original clock.
+[**GIF playback**](Sources/Imaglo/GIFPlayback.swift) follows the original frame timings in every visible tile and in the full preview. The [four decode slots](Sources/Imaglo/GIFDecodePool.swift) limit concurrent work, not the number of animations. Imaglo prepares the next frame while the current one is visible. When decoding falls behind, it skips to the current playback time instead of slowing down the gallery.
 
-Animated GIFs use small posters for lookahead. Offscreen tiles release their playback buffers, and posters leave the cache when tiles or prefetch requests retire. Under memory pressure, the gallery also reduces resolution and frame rate without lowering preview quality.
+Frames are sized for the display. Short loops can reuse up to 16 MiB of decoded frames per visible GIF. Memory pressure drops that extra buffer without imposing a lower frame rate or resolution. Offscreen tiles release their playback buffers. Only small posters are used for gallery lookahead.
 
 ### What gets saved
 
