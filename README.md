@@ -98,20 +98,22 @@ Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gi
 
 **Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. Click a linked thread ID to open that conversation in Codex. Images at the root and folders without a UUID have plain headings. By Date brings images from the same day together across conversations.
 
-By Date and By Chat use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Images line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery. The count at the right of each heading includes images offscreen but excludes hidden images and those filtered out by search.
+In **Downloads**, choose **By Folder** (`フォルダ別`) to browse images, GIFs, and videos together. Only this view scans nested folders. Each nonempty directory gets a row labeled by its relative path, with a separate row for files directly in Downloads. The folder with the newest item comes first.
+
+All row views use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Items line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery. The count at the right of each heading includes items offscreen but excludes hidden items and those filtered out by search.
 
 When browsing **Downloads** or **Generated Images**, the GIF and Videos tabs combine both locations by default. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its choice for the life of the window. Opening an ordinary folder temporarily overrides both choices. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
-GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
+The GIF and Videos tabs also offer **By Folder** when their source includes Downloads. They keep their format filter and each has its own row order. Choose Downloads as the source to exclude Generated Images. GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
 
-Use the left and right arrows in the preview to follow the current order, including searches and shuffles. In **By Date** or **By Chat**, navigation stops at the ends of the current row. Close the preview to see the last item you viewed without losing your original selection.
+Use the left and right arrows in the preview to follow the current order, including searches and shuffles. In row views, navigation stops at the ends of the current row. Close the preview to see the last item you viewed without losing your original selection.
 
 Click a video to loop it silently in place. Click it again to pause, or click another video to watch both side by side. Double-click or press <kbd>Space</kbd> to continue in a larger player with sound. Other videos pause until you close the preview with <kbd>Esc</kbd>. Playback depends on the formats and codecs supported by macOS.
 
 <details>
 <summary>Which files appear?</summary>
 
-- Downloads and ordinary folders show only matching files directly inside them.
+- Ordinary folders and Downloads outside By Folder show only matching files directly inside them.
 - Generated Images also reads one level of chat folders. In By Chat, images at the root get their own row and rows are sorted by their newest image.
 - Hidden entries, empty chat folders, packages, and symbolic links to folders are skipped.
 - Switching between All, By Date, and By Chat preserves separate scroll positions. Opening a different folder resets them.

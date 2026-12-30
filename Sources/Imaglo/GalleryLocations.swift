@@ -63,6 +63,7 @@ struct GalleryLocations: View {
         case .all: "square.grid.2x2"
         case .day: "calendar"
         case .chat: "rectangle.stack"
+        case .folders: "folder"
         }
     }
 

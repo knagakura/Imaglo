@@ -95,10 +95,17 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         try FileManager.default.setAttributes([.creationDate: midnight.addingTimeInterval(Double(delta))],
                                               ofItemAtPath: file.path)
     }
+    if kind == .downloads {
+        for name in ["A/Photos/a.png", "B/Photos/b.png"] {
+            let url = folder.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: folder.appendingPathComponent("0.png"), to: url)
+        }
+    }
     let gallery = Gallery(folder: folder, library: library,
                           catalog: GalleryCatalog(store: MarkStore(directory: root)),
                           book: OrderBook(store: OrderStore(directory: root)),
-                          recent: RecentFolders(defaults: defaults))
+                          recent: RecentFolders(defaults: defaults), defaults: defaults)
     let frame = NSRect(x: 0, y: 0, width: 1280, height: 1440)
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     defer { window.contentView = nil }
@@ -170,7 +177,8 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
     let initial = try await waitForGrids(kind == .downloads ? 2 : 1)
     let modes = try #require(picker(host))
     let labels = (0..<modes.segmentCount).compactMap { modes.label(forSegment: $0) }
-    #expect(labels == (kind == .generated ? ["一覧", "日付別", "チャット別"] : ["一覧", "日付別"]))
+    let extra = kind == .generated ? ["チャット別"] : kind == .downloads ? ["フォルダ別"] : []
+    #expect(labels == ["一覧", "日付別"] + extra)
     if kind != .downloads {
         #expect(initial.first?.horizontal == false)
         try select(1)
@@ -191,12 +199,20 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         let days = try await waitForGrids(2)
         #expect(days.map(\.files).map(\.count).sorted() == [1, 2])
     }
+    if kind == .downloads {
+        try select(2)
+        let grouped = try await waitForGrids(3)
+        #expect(grouped.allSatisfy { $0.horizontal })
+        #expect(grouped.map { $0.files.count }.sorted() == [1, 1, 3])
+        try await checkSizes(grouped)
+        #expect(defaults.string(forKey: "downloadsView") == "フォルダ別")
+    }
     try select(0)
     let combined = try await waitForGrids(1)
     #expect(combined.count == 1)
     #expect(combined.first?.horizontal == false)
     try await checkSizes(combined)
     #expect(combined.first?.files.map(\.lastPathComponent) == ["2.png", "1.png", "0.png"])
-    if kind == .downloads { #expect(defaults.object(forKey: "downloadsByDay") as? Bool == false) }
-    else { #expect(defaults.object(forKey: "downloadsByDay") == nil) }
+    if kind == .downloads { #expect(defaults.string(forKey: "downloadsView") == "一覧") }
+    else { #expect(defaults.object(forKey: "downloadsView") == nil) }
 }

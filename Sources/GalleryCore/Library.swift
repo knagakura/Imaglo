@@ -1,7 +1,7 @@
 import Foundation
 import UniformTypeIdentifiers
 
-public enum FolderMedia: Sendable {
+public enum FolderMedia: String, Sendable {
     case images, gifs, videos
 
     public func includes(_ url: URL) -> Bool {
@@ -17,6 +17,7 @@ public enum FolderMedia: Sendable {
 public enum GalleryRowID: Hashable, Sendable {
     case chat(URL)
     case day(Date?)
+    case folder(URL, media: FolderMedia)
 }
 
 public struct ImageRow<ID: Hashable & Sendable>: Identifiable, Sendable {
@@ -30,9 +31,10 @@ public typealias GalleryRow = ImageRow<GalleryRowID>
 public struct GalleryRows: Sendable {
     public fileprivate(set) var days: [GalleryRow] = []
     public fileprivate(set) var chats: [GalleryRow] = []
+    public fileprivate(set) var folders: [GalleryRow] = []
 
     public init() {}
-    public var isEmpty: Bool { days.isEmpty && chats.isEmpty }
+    public var isEmpty: Bool { days.isEmpty && chats.isEmpty && folders.isEmpty }
 }
 
 public enum MediaSource: Hashable, Sendable {
@@ -74,16 +76,17 @@ public actor Library {
         try snapshot(from: .folder(folder), media: media)
     }
 
-    public func snapshot(from source: MediaSource, media: FolderMedia) throws
+    public func snapshot(from source: MediaSource, media: FolderMedia, byFolder: Bool = false) throws
         -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         var entries = [Entry]()
+        let groupFolders = byFolder && (source == .combined || isDownloads(source.folderURL))
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
         var scanned = Set<URL>()
         for root in roots {
             try Task.checkCancellation()
             if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
             do {
-                entries += try files(in: root, media: media)
+                entries += try files(in: root, media: media, recursive: groupFolders && isDownloads(root))
             } catch let error as CocoaError where source == .combined &&
                 (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
                 // Generated Images may not exist on this Mac.
@@ -110,14 +113,27 @@ public actor Library {
         sorted.reserveCapacity(entries.count)
         var modified = [URL: Date](minimumCapacity: entries.count)
         var rows = GalleryRows()
-        let groupDays = media == .images && source.folderURL != nil
+        let groupDays = !groupFolders && media == .images && source.folderURL != nil
         let groupChats = groupDays && supportsChats(in: source.folderURL)
-        var chatIndices: [URL: Int] = [:]
+        var directoryIndices: [URL: Int] = [:]
+        var directories: [GalleryRow] = []
         var currentDay: Date?
         for entry in entries {
             try Task.checkCancellation()
             sorted.append(entry.url)
             modified[entry.url] = entry.modified
+            if groupFolders || groupChats {
+                let parent = entry.url.deletingLastPathComponent()
+                if let index = directoryIndices[parent] {
+                    directories[index].images.append(entry.url)
+                } else {
+                    // Normalize once per folder, just like the configured library roots.
+                    let id: GalleryRowID = groupFolders
+                        ? .folder(parent.standardizedFileURL, media: media) : .chat(parent)
+                    directoryIndices[parent] = directories.count
+                    directories.append(GalleryRow(id: id, images: [entry.url]))
+                }
+            }
             guard groupDays else { continue }
 
             // Newest first: a day is contiguous, but a chat can span multiple days.
@@ -130,17 +146,9 @@ public actor Library {
                 rows.days.append(GalleryRow(id: .day(currentDay), images: []))
             }
             rows.days[rows.days.count - 1].images.append(entry.url)
-
-            if groupChats {
-                let chat = entry.url.deletingLastPathComponent()
-                if let index = chatIndices[chat] {
-                    rows.chats[index].images.append(entry.url)
-                } else {
-                    chatIndices[chat] = rows.chats.count
-                    rows.chats.append(GalleryRow(id: .chat(chat), images: [entry.url]))
-                }
-            }
         }
+        if groupFolders { rows.folders = directories }
+        if groupChats { rows.chats = directories }
         try Task.checkCancellation()
         return (sorted, rows, modified)
     }
@@ -155,22 +163,44 @@ public actor Library {
         let modified: Date?
     }
 
-    private func files(in folder: URL, media: FolderMedia) throws -> [Entry] {
+    private func files(in folder: URL, media: FolderMedia, recursive: Bool = false) throws -> [Entry] {
         try Task.checkCancellation()
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
-        let files = try FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+        var keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
+        if recursive { keys.formUnion([.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]) }
         var types = [String: Bool]()
-        return try files.compactMap { url in
+        var entries = [Entry]()
+        var pending = [folder]
+        while let directory = pending.popLast() {
             try Task.checkCancellation()
-            let ext = url.pathExtension
-            if types[ext] == nil { types[ext] = media.includes(url) }
-            guard types[ext] == true else { return nil }
-            let info = try url.resourceValues(forKeys: keys)
-            guard info.isRegularFile == true else { return nil }
-            return Entry(url: url, date: info.creationDate ?? info.contentModificationDate ?? .distantPast,
-                         modified: info.contentModificationDate)
+            let children: [URL]
+            do {
+                children = try FileManager.default.contentsOfDirectory(
+                    at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+            } catch where directory != folder {
+                // A protected or vanished subfolder must not hide the rest of Downloads.
+                continue
+            }
+            for url in children {
+                try Task.checkCancellation()
+                let ext = url.pathExtension
+                if types[ext] == nil {
+                    types[ext] = media.includes(url) || (recursive && media == .images && FolderMedia.videos.includes(url))
+                }
+                guard recursive || types[ext] == true else { continue }
+                let info = try url.resourceValues(forKeys: keys)
+                if recursive {
+                    guard info.isSymbolicLink != true else { continue }
+                    if info.isDirectory == true {
+                        if info.isPackage != true { pending.append(url) }
+                        continue
+                    }
+                }
+                guard types[ext] == true, info.isRegularFile == true else { continue }
+                entries.append(Entry(url: url, date: info.creationDate ?? info.contentModificationDate ?? .distantPast,
+                                     modified: info.contentModificationDate))
+            }
         }
+        return entries
     }
 
     private func namedFiles(in folder: URL, media: FolderMedia) throws -> [URL] {

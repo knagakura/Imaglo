@@ -7,9 +7,11 @@ struct Gallery: View {
 
     init(folder: URL? = Gallery.initialFolder(from: .standard), library: Library = Library(),
          catalog: GalleryCatalog = .shared, book: OrderBook? = nil,
-         recent: RecentFolders = .shared) {
+         recent: RecentFolders = .shared, defaults: UserDefaults = .standard) {
         self.book = book
-        makeSession = { GallerySession(folder: folder, library: library, catalog: catalog, recent: recent) }
+        makeSession = {
+            GallerySession(folder: folder, library: library, catalog: catalog, recent: recent, defaults: defaults)
+        }
     }
 
     static func initialFolder(from defaults: UserDefaults) -> URL? {
@@ -31,18 +33,17 @@ private struct GalleryBrowser: View {
     @FocusState private var searching: Bool
     @AppStorage("tileWidth") private var size = TileSize.medium
     @AppStorage("squareCrop") private var square = false
-    @AppStorage("downloadsByDay") private var downloadsByDay = true
     @Environment(\.undoManager) private var undoManager
 
-    private var rowMode: Binding<FolderView> {
-        if session.section == .folder && session.library.isDownloads(session.folder) {
-            return Binding(get: { downloadsByDay ? .day : .all }, set: { downloadsByDay = $0 == .day })
-        }
-        return $session.folderView
-    }
-    private var activeView: FolderView { session.shuffle == nil ? rowMode.wrappedValue : .all }
+    private var activeView: FolderView { session.shuffle == nil ? session.folderView : .all }
     private var showsRows: Bool { activeView != .all }
-    private var viewport: RowViewport { activeView == .chat ? session.chatViewport : session.dayViewport }
+    private var viewport: RowViewport {
+        switch activeView {
+        case .folders: session.folderViewport
+        case .chat: session.chatViewport
+        case .all, .day: session.dayViewport
+        }
+    }
 
     private var actions: ImageActions {
         ImageActions(marks: session.catalog.marks, transfer: transfer, mark: session.catalog.toggle)
@@ -132,7 +133,7 @@ private struct GalleryBrowser: View {
                     Button("閉じる", systemImage: "xmark.circle.fill", action: session.closeSearch)
                         .labelStyle(.iconOnly).buttonStyle(.plain).help("検索を終了")
                 } else {
-                    GalleryLocations(session: session, rowMode: rowMode, choose: choose)
+                    GalleryLocations(session: session, rowMode: $session.folderView, choose: choose)
                 }
                 if !session.searchPresented { Spacer(minLength: 0) }
                 ViewControls(size: $size, square: $square, showingRows: showsRows, compact: width < 560)
@@ -225,11 +226,12 @@ private struct GalleryBrowser: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(visibleRows.indices.lazy.map { (index: $0, row: visibleRows[$0]) }, id: \.row.id) { index, row in
-                        OrderedGrid(book: book, section: .folder, actions: actions,
+                        OrderedGrid(book: book, section: session.section, actions: actions,
                                     matches: session.matches, filtering: !session.searchText.isEmpty,
                                     scope: row.id.orderScope(in: folder, library: session.library),
                                     files: row.images, size: size, square: square,
-                                    row: (row.id, folder), position: session.rowPositions[row.id] ?? ScrollOffset(),
+                                    row: (row.id, row.id.root(in: session.library, fallback: folder)),
+                                    position: session.rowPositions[row.id] ?? ScrollOffset(),
                                     preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                                     snapshot: session.load.displayed)
                             .containerRelativeFrame(.horizontal, alignment: .leading)
@@ -261,7 +263,7 @@ struct GalleryRowHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             title.frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(count.formatted())枚")
+            Text("\(count.formatted())\(unit)")
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .fixedSize()
@@ -269,8 +271,22 @@ struct GalleryRowHeader: View {
         .lineLimit(1)
     }
 
+    private var unit: String {
+        guard case .folder(_, let media) = id else { return "枚" }
+        return media == .videos ? "本" : media == .gifs ? "枚" : "件"
+    }
+
     @ViewBuilder private var title: some View {
         switch id {
+        case .folder(let url, _):
+            Label {
+                Text(verbatim: Self.folderName(url, in: folder)).truncationMode(.middle)
+            } icon: {
+                Image(systemName: "folder").foregroundStyle(.secondary)
+            }
+            .font(.headline)
+            .help(url.path)
+            .accessibilityAddTraits(.isHeader)
         case .chat(let url):
             ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
                 .buttonStyle(.plain)
@@ -286,11 +302,25 @@ struct GalleryRowHeader: View {
             .accessibilityAddTraits(.isHeader)
         }
     }
+
+    static func folderName(_ url: URL, in root: URL) -> String {
+        let relative = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: " / ")
+        return relative.isEmpty ? "\(root.lastPathComponent) 直下" : relative
+    }
 }
 
 extension GalleryRowID {
+    func root(in library: Library, fallback: URL) -> URL {
+        guard case .folder(let url, _) = self else { return fallback }
+        let generated = library.generatedRoot
+        return url.path == generated.path || url.path.hasPrefix(generated.path + "/")
+            ? generated : library.downloadsRoot
+    }
+
     func orderScope(in folder: URL, library: Library) -> String {
         switch self {
+        case .folder(let url, let media):
+            return "downloads:folder:\(media.rawValue):" + url.path
         case .chat(let url): return "chat:" + url.path
         case .day(let day):
             let stamp = day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown"

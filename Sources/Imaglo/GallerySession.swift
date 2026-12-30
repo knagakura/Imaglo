@@ -6,6 +6,7 @@ enum FolderView: String {
     case all = "一覧"
     case day = "日付別"
     case chat = "チャット別"
+    case folders = "フォルダ別"
 }
 
 @MainActor @Observable
@@ -39,13 +40,21 @@ final class GallerySession {
     private(set) var rowPositions: [GalleryRowID: ScrollOffset] = [:]
     private(set) var dayViewport = RowViewport()
     private(set) var chatViewport = RowViewport()
-    private var folderViews: [URL: FolderView] = [:]
+    private(set) var folderViewport = RowViewport()
+    private var folderViews: [String: FolderView] = [:]
+    private let defaults: UserDefaults?
 
-    init(folder: URL?, library: Library, catalog: GalleryCatalog, recent: RecentFolders) {
+    init(folder: URL?, library: Library, catalog: GalleryCatalog, recent: RecentFolders,
+         defaults: UserDefaults? = nil) {
         self.folder = folder
         self.library = library
         self.catalog = catalog
         self.recent = recent
+        self.defaults = defaults
+        let saved = defaults?.string(forKey: "downloadsView").flatMap(FolderView.init(rawValue:))
+        let legacy: FolderView = defaults?.object(forKey: "downloadsByDay") as? Bool == false ? .all : .day
+        folderViews[GallerySection.folder.orderScope(folder: library.downloadsRoot)] =
+            saved == .chat ? legacy : (saved ?? legacy)
     }
 
     // The open folder remains the context when browsing a media tab or album.
@@ -61,18 +70,31 @@ final class GallerySession {
     }
     var orderScope: String { section.orderScope(folder: source?.folderURL) }
     var availableViews: [FolderView] {
+        if section.hasSourcePicker, source == .combined || library.isDownloads(source?.folderURL) {
+            return [.all, .folders]
+        }
         guard section == .folder, let folder else { return [] }
+        if library.isDownloads(folder) { return [.all, .day, .folders] }
         return library.supportsChats(in: folder) ? [.all, .day, .chat] : [.all, .day]
     }
 
     var folderView: FolderView {
         get {
-            guard section == .folder, let folder else { return .all }
-            return folderViews[folder] ?? .all
+            folderViews[orderScope] ?? .all
         }
         set {
-            guard let folder, availableViews.contains(newValue) else { return }
-            folderViews[folder] = newValue
+            guard availableViews.contains(newValue), newValue != folderView else { return }
+            let changesScan = newValue == .folders || folderView == .folders
+            folderViews[orderScope] = newValue
+            if section == .folder && library.isDownloads(folder) {
+                defaults?.set(newValue.rawValue, forKey: "downloadsView")
+            }
+            if changesScan {
+                // Folder rows use a different file set. Invalidate even an in-flight scan.
+                pull.cancel()
+                matches = nil
+                load = GalleryLoad()
+            }
         }
     }
 
@@ -103,6 +125,7 @@ final class GallerySession {
         case .all: return []
         case .day: rows = groups.days
         case .chat: rows = groups.chats
+        case .folders: rows = groups.folders
         }
         let marks = catalog.marks
         let filter = matches
@@ -144,6 +167,7 @@ final class GallerySession {
         rowPositions = [:]
         dayViewport = RowViewport()
         chatViewport = RowViewport()
+        folderViewport = RowViewport()
         load = GalleryLoad()
     }
 
@@ -151,6 +175,7 @@ final class GallerySession {
         pull.cancel()
         if dayViewport.atTop { dayViewport.topRow = nil }
         if chatViewport.atTop { chatViewport.topRow = nil }
+        if folderViewport.atTop { folderViewport.topRow = nil }
         load.refresh()
     }
 
@@ -167,14 +192,14 @@ final class GallerySession {
                 load.finish(request)
                 return
             }
-            let result = try await library.snapshot(from: source, media: media)
+            let result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders)
             guard accepts(request) else { return }
             if load.initial, section == .folder, let folder { recent.record(folder) }
-            let rows = result.rows.days + result.rows.chats
+            let rows = result.rows.days + result.rows.chats + result.rows.folders
             rowPositions = Dictionary(uniqueKeysWithValues: rows.map {
                 ($0.id, rowPositions[$0.id] ?? ScrollOffset())
             })
-            for viewport in [dayViewport, chatViewport] {
+            for viewport in [dayViewport, chatViewport, folderViewport] {
                 if let id = viewport.topRow, rowPositions[id] == nil {
                     viewport.topRow = nil
                     viewport.atTop = true

@@ -2,6 +2,52 @@ import Foundation
 import GalleryCore
 import Testing
 
+@Test func downloadsFolderRowsGroupMixedMediaByActualParentOnlyWhenRequested() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+    let downloads = root.appendingPathComponent("Downloads", isDirectory: true)
+    let library = Library(generatedRoot: root.appendingPathComponent("Generated"), downloadsRoot: downloads)
+    let names = ["Downloads/top.png", "Downloads/top.mov", "Downloads/A/Photos/one.JPG",
+                 "Downloads/B/Photos/one.jpg", "Downloads/A/Photos/two.GIF", "Downloads/A/Photos/three.mp4",
+                 "Downloads/.hidden/hide.png", "Downloads/ignore.app/icon.png", "Downloads/notes.txt",
+                 "Downloads/B/.other.gif", "Generated/chat/extra.gif", "Generated/chat/movie.mov"]
+    for (index, name) in names.enumerated() {
+        let url = root.appendingPathComponent(name)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: url)
+        try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(1700000000 + index))],
+                             ofItemAtPath: url.path)
+    }
+    try fm.createSymbolicLink(at: downloads.appendingPathComponent("loop"), withDestinationURL: downloads)
+    try fm.createSymbolicLink(at: downloads.appendingPathComponent("outside"), withDestinationURL: library.generatedRoot)
+    try fm.createSymbolicLink(at: downloads.appendingPathComponent("copy.gif"),
+                              withDestinationURL: library.generatedRoot.appendingPathComponent("chat/extra.gif"))
+
+    let mixed = try await library.snapshot(from: .folder(downloads), media: .images, byFolder: true)
+    #expect(mixed.files.map(\.lastPathComponent) == ["three.mp4", "two.GIF", "one.jpg", "one.JPG", "top.mov", "top.png"])
+    #expect(mixed.rows.folders.map { $0.images.map(\.lastPathComponent) } ==
+            [["three.mp4", "two.GIF", "one.JPG"], ["one.jpg"], ["top.mov", "top.png"]])
+    #expect(Set(mixed.rows.folders.map(\.id)).count == 3)
+    #expect(mixed.rows.days.isEmpty && mixed.rows.chats.isEmpty)
+    #expect(mixed.modified.count == 6)
+    let flat = try await library.snapshot(in: downloads)
+    #expect(flat.rows.folders.isEmpty && flat.files.map(\.lastPathComponent) == ["top.png"])
+    let gifs = try await library.snapshot(from: .folder(downloads), media: .gifs, byFolder: true)
+    #expect(gifs.files.map(\.lastPathComponent) == ["two.GIF"])
+    #expect(gifs.rows.folders.count == 1 && gifs.rows.folders.first?.id != mixed.rows.folders.first?.id)
+    let videos = try await library.snapshot(from: .combined, media: .videos, byFolder: true)
+    #expect(videos.rows.folders.map { $0.images.map(\.lastPathComponent) } == [["movie.mov"], ["three.mp4"], ["top.mov"]])
+    let ordinary = try await library.snapshot(from: .folder(downloads.appendingPathComponent("A")),
+                                               media: .images, byFolder: true)
+    #expect(ordinary.files.isEmpty && ordinary.rows.isEmpty)
+    let cancelled = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await library.snapshot(from: .folder(downloads), media: .images, byFolder: true)
+    }
+    await #expect(throws: CancellationError.self) { try await cancelled.value }
+}
+
 @Test(arguments: [
     ("Asia/Tokyo", "2025-12-30T15:00:00Z", "2025-12-31T15:00:00Z"),
     ("America/New_York", "2025-03-09T05:00:00Z", "2025-03-10T04:00:00Z"),

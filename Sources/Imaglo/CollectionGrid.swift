@@ -46,11 +46,10 @@ struct CollectionGrid: NSViewRepresentable {
             let pan = ChatRowPan(target: nil, action: nil)
             pan.delaysPrimaryMouseButtonEvents = true
             grid.addGestureRecognizer(pan)
-        } else {
-            let click = VideoClick(target: nil, action: nil)
-            click.delaysPrimaryMouseButtonEvents = true
-            grid.addGestureRecognizer(click)
         }
+        let click = VideoClick(target: nil, action: nil)
+        click.delaysPrimaryMouseButtonEvents = true
+        grid.addGestureRecognizer(click)
         grid.registerForDraggedTypes([.fileURL])
         grid.setDraggingSourceOperationMask(.move, forLocal: true)
         grid.setDraggingSourceOperationMask(.copy, forLocal: false)

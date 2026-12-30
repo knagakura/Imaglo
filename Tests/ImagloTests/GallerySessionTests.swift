@@ -24,6 +24,81 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     try await test(session, store)
 }
 
+@Test @MainActor func downloadsFoldersRememberTheViewAndIsolateMediaRowsAndStaleScans() async throws {
+    try await withSession { original, _ in
+        let library = original.library
+        let downloads = library.downloadsRoot
+        let child = downloads.appendingPathComponent("Album", isDirectory: true)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        for name in ["photo.jpg", "animated.gif", "movie.mp4"] {
+            try Data().write(to: child.appendingPathComponent(name))
+        }
+        let suite = "ImagloTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: "downloadsByDay")
+        @MainActor func reopen() -> GallerySession {
+            GallerySession(folder: downloads, library: library, catalog: original.catalog, recent: original.recent,
+                           defaults: defaults)
+        }
+        let session = reopen()
+        #expect(session.folderView == .all)
+        let initial = session.load.request
+        session.folderView = .folders
+        #expect(reopen().folderView == .folders)
+        let folders = session.load.request
+        session.folderView = .day
+        await session.loadContent(for: folders)
+        await session.loadContent(for: initial)
+        #expect(session.load.initial)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.count == 3 && session.visibleRows(for: .folders).isEmpty)
+
+        session.folderView = .folders
+        await session.loadContent(for: session.load.request)
+        #expect(session.visibleRows(for: .folders).count == 2)
+        let movie = try #require(session.files.first { $0.lastPathComponent == "movie.mp4" })
+        #expect(movie.resolvingSymlinksInPath() == child.appendingPathComponent("movie.mp4").resolvingSymlinksInPath())
+        let row = try #require(session.visibleRows(for: .folders).first { $0.images.contains(movie) })
+        let names = session.visibleRows(for: .folders).compactMap { row -> String? in
+            guard case .folder(let url, _) = row.id else { return nil }
+            return GalleryRowHeader.folderName(url, in: row.id.root(in: library, fallback: downloads))
+        }
+        #expect(names.sorted() == ["Album", "Downloads 直下"])
+        let position = try #require(session.rowPositions[row.id])
+        session.refresh()
+        await session.loadContent(for: session.load.request)
+        #expect(session.rowPositions[row.id] === position)
+        session.beginSearch()
+        session.searchText = "movie"
+        await session.search(session.query)
+        #expect(session.visibleRows(for: .folders).map(\.id) == [row.id])
+        session.closeSearch()
+
+        var scopes = Set([row.id.orderScope(in: downloads, library: library)])
+        for (tab, file) in [(GallerySection.gifs, "animated.gif"), (.videos, "movie.mp4")] {
+            session.selectAlbum(tab)
+            #expect(session.source == .combined && session.availableViews == [.all, .folders])
+            #expect(session.folderView == .all)
+            session.folderView = .folders
+            session.selectMediaSource(.folder(downloads))
+            #expect(session.folderView == .all)
+            session.folderView = .folders
+            await session.loadContent(for: session.load.request)
+            let group = try #require(session.visibleRows(for: .folders).first)
+            #expect(group.images.map(\.lastPathComponent) == [file])
+            scopes.insert(group.id.orderScope(in: downloads, library: library))
+            session.selectMediaSource(.folder(library.generatedRoot))
+            #expect(session.availableViews.isEmpty && session.folderView == .all)
+            session.selectMediaSource(.combined)
+            #expect(session.folderView == .folders)
+        }
+        #expect(scopes.count == 3)
+        session.openFolder(downloads)
+        #expect(session.folderView == .folders && reopen().folderView == .folders)
+    }
+}
+
 @Test @MainActor func onlyTheTwoLibraryRootsOfferCombinedMediaAndGeneratedImages() async throws {
     try await withSession { original, _ in
         let library = original.library

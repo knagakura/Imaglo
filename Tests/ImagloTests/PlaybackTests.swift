@@ -478,13 +478,15 @@ private func findPlayer(_ view: NSView) -> AVPlayerView? {
 }
 
 @MainActor
-@Test func videoClicksPlayIndependentlyAndDoubleClickOpensPreview() async throws {
+@Test(.serialized, arguments: [false, true])
+func videoClicksPlayIndependentlyAndDoubleClickOpensPreview(horizontal: Bool) async throws {
     _ = NSApplication.shared
     let urls = (0..<2).map { _ in URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov") }
     defer { for url in urls { try? FileManager.default.removeItem(at: url) } }
     for url in urls { try await makeVideo(url) }
     var previews: [PreviewTarget] = []
-    var model = CollectionGrid(files: urls, size: .small, square: true, preview: { previews.append($0) },
+    var model = CollectionGrid(files: urls, size: .small, square: true, horizontal: horizontal,
+                               preview: { previews.append($0) },
                                commit: { _ in Issue.record("A click must not reorder files") })
     let source = model.makeCoordinator()
     let scroll = model.makeScrollView(source: source)
