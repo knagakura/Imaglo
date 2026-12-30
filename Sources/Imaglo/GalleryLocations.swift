@@ -58,6 +58,24 @@ struct GalleryLocations: View {
         }.labelsHidden()
     }
 
+    private var depthPicker: some View {
+        Picker("階層", selection: Binding(get: { session.folderDepth }, set: session.selectFolderDepth)) {
+            Text("全階層").tag(nil as Int?)
+            ForEach(GallerySession.folderDepths, id: \.self) { depth in
+                Text(depth == 0 ? "直下のみ" : "\(depth)階層まで").tag(Optional(depth))
+            }
+        }
+    }
+
+    @ViewBuilder private var rowControls: some View {
+        if !session.availableViews.isEmpty {
+            rowPicker.pickerStyle(.segmented)
+            if rowMode == .folders {
+                depthPicker.pickerStyle(.menu).labelsHidden().help("読み込むフォルダの深さ")
+            }
+        }
+    }
+
     private var rowSymbol: String {
         switch rowMode {
         case .all: "square.grid.2x2"
@@ -72,22 +90,26 @@ struct GalleryLocations: View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 locationPicker().pickerStyle(.segmented)
-                if hasRows { rowPicker.pickerStyle(.segmented) }
+                rowControls
             }.fixedSize()
             HStack {
                 locationMenu
                 locationPicker(compact: true).pickerStyle(.segmented)
-                if hasRows { rowPicker.pickerStyle(.segmented) }
+                rowControls
             }.fixedSize()
             HStack {
                 locationPicker().pickerStyle(.menu)
-                if hasRows { rowPicker.pickerStyle(.segmented) }
+                rowControls
             }.fixedSize()
             HStack(spacing: 6) {
                 locationMenu
                 if hasRows {
                     Menu("表示", systemImage: rowSymbol) {
                         rowPicker.pickerStyle(.inline)
+                        if rowMode == .folders {
+                            Divider()
+                            depthPicker.pickerStyle(.menu)
+                        }
                     }.labelStyle(.iconOnly).fixedSize().help("表示: " + rowMode.rawValue)
                 }
             }.controlSize(.small)

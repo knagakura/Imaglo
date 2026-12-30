@@ -142,6 +142,13 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         control.selectedSegment = index
         try #require(control.sendAction(action, to: control.target))
     }
+    func depthPicker(_ view: NSView) -> NSPopUpButton? {
+        if let picker = view as? NSPopUpButton, picker.itemTitles.contains("全階層") { return picker }
+        for child in view.subviews {
+            if let found = depthPicker(child) { return found }
+        }
+        return nil
+    }
     func checkSizes(_ models: [CollectionGrid]) async throws {
         let gap: CGFloat = 8
         let reference = Masonry(width: host.bounds.width - 2 * gap, side: 168,
@@ -206,6 +213,14 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         #expect(grouped.map { $0.files.count }.sorted() == [1, 1, 3])
         try await checkSizes(grouped)
         #expect(defaults.string(forKey: "downloadsView") == "フォルダ別")
+        let depth = try #require(depthPicker(host))
+        #expect(depth.titleOfSelectedItem == "全階層")
+        let menu = try #require(depth.menu)
+        let index = try #require(depth.itemTitles.firstIndex(of: "1階層まで"))
+        menu.performActionForItem(at: index)
+        let shallow = try await waitForGrids(1)
+        #expect(shallow.first?.horizontal == true && shallow.first?.files.count == 3)
+        #expect(defaults.integer(forKey: "folderDepth") == 1)
     }
     try select(0)
     let combined = try await waitForGrids(1)

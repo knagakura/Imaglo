@@ -99,6 +99,45 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     }
 }
 
+@Test @MainActor func depthChangesReplacePendingScansAndSurviveRelaunch() async throws {
+    try await withSession { original, _ in
+        let suite = "ImagloTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let downloads = original.library.downloadsRoot
+        let nested = downloads.appendingPathComponent("a/b", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data().write(to: nested.appendingPathComponent("clip.gif"))
+        @MainActor func reopen() -> GallerySession {
+            GallerySession(folder: downloads, library: original.library, catalog: original.catalog,
+                           recent: original.recent, defaults: defaults)
+        }
+        let session = reopen()
+        session.folderView = .folders
+        #expect(session.folderDepth == nil)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.count == 4)
+        session.selectFolderDepth(0)
+        let stale = session.load.request
+        #expect(reopen().folderDepth == 0)
+        session.selectFolderDepth(1)
+        let latest = session.load.request
+        session.selectFolderDepth(1)
+        #expect(latest != stale && session.load.request == latest)
+        await session.loadContent(for: stale)
+        #expect(session.load.loading && session.files.count == 4)
+        await session.loadContent(for: latest)
+        #expect(session.files.count == 3 && reopen().folderDepth == 1)
+        session.selectAlbum(.gifs)
+        session.folderView = .folders
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.isEmpty)
+        session.selectFolderDepth(nil)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.count == 1 && reopen().folderDepth == nil)
+    }
+}
+
 @Test @MainActor func onlyTheTwoLibraryRootsOfferCombinedMediaAndGeneratedImages() async throws {
     try await withSession { original, _ in
         let library = original.library

@@ -2,6 +2,39 @@ import Foundation
 import GalleryCore
 import Testing
 
+@Test func folderDepthStopsAtTheRequestedBoundaryForEveryFormat() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+    let library = Library(generatedRoot: root.appendingPathComponent("Generated"),
+                          downloadsRoot: root.appendingPathComponent("Downloads"))
+    var parent = library.downloadsRoot
+    for index in 0...11 {
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        for ext in ["jpg", "gif", "mov"] {
+            try Data().write(to: parent.appendingPathComponent("\(index).\(ext)"))
+        }
+        parent.appendPathComponent("child", isDirectory: true)
+    }
+    for media in [FolderMedia.images, .gifs, .videos] {
+        for depth: Int? in [0, 1, 2, 10, nil] {
+            let result = try await library.snapshot(from: .folder(library.downloadsRoot), media: media,
+                                                    byFolder: true, maxFolderDepth: depth)
+            let last = depth ?? 11
+            #expect(result.rows.folders.count == last + 1)
+            #expect(result.files.count == (last + 1) * (media == .images ? 3 : 1))
+            #expect(Set(result.files.map { $0.deletingPathExtension().lastPathComponent }) == Set((0...last).map(String.init)))
+        }
+    }
+    let chat = library.generatedRoot.appendingPathComponent("chat", isDirectory: true)
+    try fm.createDirectory(at: chat, withIntermediateDirectories: true)
+    try Data().write(to: chat.appendingPathComponent("chat.mov"))
+    let direct = try await library.snapshot(from: .combined, media: .videos, byFolder: true, maxFolderDepth: 0)
+    #expect(direct.files.map(\.lastPathComponent) == ["0.mov"])
+    let normal = try await library.snapshot(from: .combined, media: .videos, maxFolderDepth: 0)
+    #expect(Set(normal.files.map(\.lastPathComponent)) == ["chat.mov", "0.mov"])
+}
+
 @Test func downloadsFolderRowsGroupMixedMediaByActualParentOnlyWhenRequested() async throws {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

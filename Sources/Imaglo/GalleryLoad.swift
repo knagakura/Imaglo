@@ -26,8 +26,8 @@ struct GalleryLoad {
 
     func accepts(_ id: UUID) -> Bool { request == id && loading }
 
-    mutating func refresh() {
-        guard !loading else { return }
+    mutating func refresh(replacingPending: Bool = false) {
+        guard !loading || replacingPending else { return }
         failure = nil
         request = UUID()
     }

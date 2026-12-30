@@ -76,23 +76,26 @@ public actor Library {
         try snapshot(from: .folder(folder), media: media)
     }
 
-    public func snapshot(from source: MediaSource, media: FolderMedia, byFolder: Bool = false) throws
+    public func snapshot(from source: MediaSource, media: FolderMedia, byFolder: Bool = false,
+                         maxFolderDepth: Int? = nil) throws
         -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         var entries = [Entry]()
         let groupFolders = byFolder && (source == .combined || isDownloads(source.folderURL))
+        let depth = groupFolders ? max(0, maxFolderDepth ?? Int.max) : Int.max
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
         var scanned = Set<URL>()
         for root in roots {
             try Task.checkCancellation()
             if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
             do {
-                entries += try files(in: root, media: media, recursive: groupFolders && isDownloads(root))
+                entries += try files(in: root, media: media, recursive: groupFolders && isDownloads(root),
+                                     maxDepth: depth)
             } catch let error as CocoaError where source == .combined &&
                 (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
                 // Generated Images may not exist on this Mac.
                 continue
             }
-            if supportsChats(in: root) {
+            if supportsChats(in: root), depth > 0 {
                 for child in try chatFolders(in: root) {
                     entries += try files(in: child, media: media)
                 }
@@ -163,14 +166,15 @@ public actor Library {
         let modified: Date?
     }
 
-    private func files(in folder: URL, media: FolderMedia, recursive: Bool = false) throws -> [Entry] {
+    private func files(in folder: URL, media: FolderMedia, recursive: Bool = false,
+                       maxDepth: Int = .max) throws -> [Entry] {
         try Task.checkCancellation()
         var keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
         if recursive { keys.formUnion([.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]) }
         var types = [String: Bool]()
         var entries = [Entry]()
-        var pending = [folder]
-        while let directory = pending.popLast() {
+        var pending = [(folder, 0)]
+        while let (directory, depth) = pending.popLast() {
             try Task.checkCancellation()
             let children: [URL]
             do {
@@ -191,7 +195,7 @@ public actor Library {
                 if recursive {
                     guard info.isSymbolicLink != true else { continue }
                     if info.isDirectory == true {
-                        if info.isPackage != true { pending.append(url) }
+                        if depth < maxDepth, info.isPackage != true { pending.append((url, depth + 1)) }
                         continue
                     }
                 }

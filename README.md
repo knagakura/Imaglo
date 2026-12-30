@@ -100,6 +100,8 @@ Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gi
 
 In **Downloads**, choose **By Folder** (`フォルダ別`) to browse images, GIFs, and videos together. Only this view scans nested folders. Each nonempty directory gets a row labeled by its relative path, with a separate row for files directly in Downloads. The folder with the newest item comes first.
 
+The depth menu next to **By Folder** defaults to **All levels** (`全階層`). Choose **Root only** (`直下のみ`) or a limit from 1 to 10. One level includes files at the root and in its immediate subfolders. Deeper folders are not scanned. In compact windows, use **表示 → 階層**. Downloads, GIFs, and Videos share the setting and remember it across launches.
+
 All row views use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Items line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery. The count at the right of each heading includes items offscreen but excludes hidden items and those filtered out by search.
 
 When browsing **Downloads** or **Generated Images**, the GIF and Videos tabs combine both locations by default. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its choice for the life of the window. Opening an ordinary folder temporarily overrides both choices. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
@@ -193,7 +195,7 @@ Animated GIFs use small posters for lookahead. Offscreen tiles release their pla
 | Original images and videos | In their existing folders. Reordering never writes to them. |
 | Manual order | One `.plist` per reordered folder view, day, chat row, or album. Each contains an ordered list of full file paths. |
 | Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
-| Startup folder, recent folder paths, Downloads view, thumbnail size, square mode | Local macOS preferences. |
+| Startup folder, recent folder paths, Downloads view, folder depth, thumbnail size, square mode | Local macOS preferences. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
 | Undo history, searches and shuffles | In memory, scoped to the current window. |
 

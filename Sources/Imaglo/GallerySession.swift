@@ -42,6 +42,8 @@ final class GallerySession {
     private(set) var chatViewport = RowViewport()
     private(set) var folderViewport = RowViewport()
     private var folderViews: [String: FolderView] = [:]
+    static let folderDepths = 0...10
+    private(set) var folderDepth: Int?
     private let defaults: UserDefaults?
 
     init(folder: URL?, library: Library, catalog: GalleryCatalog, recent: RecentFolders,
@@ -51,6 +53,9 @@ final class GallerySession {
         self.catalog = catalog
         self.recent = recent
         self.defaults = defaults
+        if let depth = defaults?.object(forKey: "folderDepth") as? Int, Self.folderDepths.contains(depth) {
+            folderDepth = depth
+        }
         let saved = defaults?.string(forKey: "downloadsView").flatMap(FolderView.init(rawValue:))
         let legacy: FolderView = defaults?.object(forKey: "downloadsByDay") as? Bool == false ? .all : .day
         folderViews[GallerySection.folder.orderScope(folder: library.downloadsRoot)] =
@@ -96,6 +101,16 @@ final class GallerySession {
                 load = GalleryLoad()
             }
         }
+    }
+
+    func selectFolderDepth(_ depth: Int?) {
+        guard folderView == .folders, folderDepth != depth,
+              depth.map(Self.folderDepths.contains) ?? true else { return }
+        folderDepth = depth
+        defaults?.set(depth, forKey: "folderDepth")
+        pull.cancel()
+        if folderViewport.atTop { folderViewport.topRow = nil }
+        load.refresh(replacingPending: true)
     }
 
     var showsStart: Bool { section == .folder && (folder == nil || (load.initial && load.failure != nil)) }
@@ -192,7 +207,8 @@ final class GallerySession {
                 load.finish(request)
                 return
             }
-            let result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders)
+            let result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders,
+                                                    maxFolderDepth: folderDepth)
             guard accepts(request) else { return }
             if load.initial, section == .folder, let folder { recent.record(folder) }
             let rows = result.rows.days + result.rows.chats + result.rows.folders
