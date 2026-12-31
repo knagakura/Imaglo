@@ -64,8 +64,11 @@ struct GalleryBrowser: View {
     }
 
     private var atTop: Bool {
-        if showsRows { return viewport.atTop }
-        let position = session.shuffle == nil ? session.gridPosition : session.shufflePosition
+        if showsRows && session.folderTag == nil { return viewport.atTop }
+        let position: ScrollOffset
+        if session.shuffle != nil { position = session.shufflePosition }
+        else if session.folderTag != nil { position = session.tagPosition }
+        else { position = session.gridPosition }
         guard let scroll = position.grid?.enclosingScrollView else { return true }
         return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
     }
@@ -76,7 +79,7 @@ struct GalleryBrowser: View {
     }
 
     private func rowPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
-        guard showsRows, !session.load.loading else { return }
+        guard showsRows, session.folderTag == nil, !session.load.loading else { return }
         session.pull.receive(phase, dy: delta, atTop: viewport.atTop, refresh: refreshFromTop)
     }
 
@@ -141,6 +144,9 @@ struct GalleryBrowser: View {
                 } else {
                     GalleryLocations(session: session, rowMode: $session.folderView, choose: choose)
                 }
+                if activeView == .folders {
+                    FolderTagPicker(session: session, compact: width < 700)
+                }
                 if !session.searchPresented { Spacer(minLength: 0) }
                 ViewControls(size: $size, square: $square, showingRows: showsRows, compact: width < 560)
                     .layoutPriority(1)
@@ -156,7 +162,11 @@ struct GalleryBrowser: View {
                 } else {
                     ZStack {
                         if showsRows, let folder = session.folder {
-                            rowList(in: folder, mode: activeView, viewport: viewport).id(activeView)
+                            if let tag = session.folderTag {
+                                rowGrid(tag, in: folder).id(tag.id)
+                            } else {
+                                rowList(in: folder, mode: activeView, viewport: viewport).id(activeView)
+                            }
                         } else {
                             OrderedGrid(book: book, section: session.section, actions: actions,
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
@@ -222,9 +232,22 @@ struct GalleryBrowser: View {
         }
     }
 
+    private func rowGrid(_ row: GalleryRow, in folder: URL) -> some View {
+        let root = row.id.root(in: session.library, source: session.source, fallback: folder)
+        let tag = FolderTagControl(session: session, id: row.id)
+        let position = tag?.selected == true ? session.tagPosition : (session.rowPositions[row.id] ?? ScrollOffset())
+        return OrderedGrid(book: book, section: session.section, actions: actions,
+                           matches: session.matches, filtering: !session.searchText.isEmpty,
+                           scope: row.id.orderScope(in: folder, library: session.library),
+                           files: row.images, size: size, square: square,
+                           row: (row.id, root), tag: tag, position: position,
+                           preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
+                           snapshot: session.load.displayed)
+            .buttonStyle(.borderless)
+    }
+
     @ViewBuilder private func rowList(in folder: URL, mode: FolderView, viewport: RowViewport) -> some View {
         @Bindable var position = viewport
-        let source = session.source
         let visibleRows = session.visibleRows(for: mode)
         if visibleRows.isEmpty {
             ContentUnavailableView(session.section.emptyMessage(filtered: session.matches != nil), systemImage: "photo")
@@ -233,15 +256,7 @@ struct GalleryBrowser: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(visibleRows.indices.lazy.map { (index: $0, row: visibleRows[$0]) }, id: \.row.id) { index, row in
-                        OrderedGrid(book: book, section: session.section, actions: actions,
-                                    matches: session.matches, filtering: !session.searchText.isEmpty,
-                                    scope: row.id.orderScope(in: folder, library: session.library),
-                                    files: row.images, size: size, square: square,
-                                    row: (row.id, row.id.root(in: session.library, source: source, fallback: folder)),
-                                    position: session.rowPositions[row.id] ?? ScrollOffset(),
-                                    preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
-                                    snapshot: session.load.displayed)
-                            .buttonStyle(.borderless)
+                        rowGrid(row, in: folder)
                             .containerRelativeFrame(.horizontal, alignment: .leading)
                             .background(RowPrefetch.Visibility(index: index))
                     }
@@ -267,6 +282,7 @@ struct GalleryRowHeader: View {
     let id: GalleryRowID
     let folder: URL
     let count: Int
+    var tag: FolderTagControl?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -287,15 +303,25 @@ struct GalleryRowHeader: View {
     @ViewBuilder private var title: some View {
         switch id {
         case .folder(let url, _, let includesDescendants):
-            Label {
-                Text(verbatim: Self.folderName(url, in: folder, includesDescendants: includesDescendants))
-                    .truncationMode(.middle)
-            } icon: {
-                Image(systemName: "folder").foregroundStyle(.secondary)
+            let name = Self.folderName(url, in: folder, includesDescendants: includesDescendants,
+                                       combined: tag?.combined == true)
+            if let tag {
+                let action = tag.selected ? "絞り込みを解除" : "このフォルダだけ表示"
+                Button(action: tag.toggle) {
+                    Label {
+                        Text(verbatim: name).truncationMode(.middle)
+                    } icon: {
+                        Image(systemName: tag.selected ? "xmark.circle.fill" : "tag")
+                            .foregroundStyle(tag.selected ? Color.accentColor : .secondary)
+                    }
+                    .font(.headline).contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(name)、\(action)")
+                .help("\(action)\n\(url.path)")
+            } else {
+                Label(name, systemImage: "folder").font(.headline).truncationMode(.middle)
+                    .help(url.path).accessibilityAddTraits(.isHeader)
             }
-            .font(.headline)
-            .help(url.path)
-            .accessibilityAddTraits(.isHeader)
         case .chat(let url):
             ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
                 .buttonStyle(.plain)
@@ -312,9 +338,9 @@ struct GalleryRowHeader: View {
         }
     }
 
-    static func folderName(_ url: URL, in root: URL, includesDescendants: Bool = false) -> String {
+    static func folderName(_ url: URL, in root: URL, includesDescendants: Bool = false, combined: Bool = false) -> String {
         let relative = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: " / ")
-        if !relative.isEmpty { return relative }
+        if !relative.isEmpty { return combined ? "\(root.lastPathComponent) / \(relative)" : relative }
         return includesDescendants ? root.lastPathComponent : "\(root.lastPathComponent) 直下"
     }
 }

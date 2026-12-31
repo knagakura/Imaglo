@@ -64,7 +64,12 @@ final class GallerySession {
     private var mediaSources: [GallerySection: MediaSource] = [:]
     private(set) var load = GalleryLoad() {
         didSet {
-            if oldValue.displayed?.id != load.displayed?.id { folderCache = nil }
+            guard oldValue.displayed?.id != load.displayed?.id else { return }
+            folderCache = nil
+            // Only an accepted snapshot can replace a tag's files or retire a missing folder.
+            if let url = folderTag?.id.folderURL {
+                folderTag = load.displayed?.rows.folders.first { $0.id.folderURL == url }
+            }
         }
     }
     private var mode: Mode = .browsing
@@ -76,6 +81,8 @@ final class GallerySession {
     private(set) var dayViewport = RowViewport()
     private(set) var chatViewport = RowViewport()
     private(set) var folderViewport = RowViewport()
+    private(set) var folderTag: GalleryRow?
+    private(set) var tagPosition = ScrollOffset()
     private var folderViews: [String: FolderView] = [:]
     @ObservationIgnored private var folderCache: (sort: FolderSort, revision: Int, matches: Set<URL>?, rows: [GalleryRow])?
     var folderSort: FolderSort {
@@ -146,6 +153,18 @@ final class GallerySession {
         }
     }
 
+    func selectFolderTag(_ id: GalleryRowID?) {
+        guard folderView == .folders, id != folderTag?.id else { return }
+        if let id {
+            guard let row = visibleRows(for: .folders).first(where: { $0.id == id }) else { return }
+            folderTag = row
+        } else {
+            folderTag = nil
+        }
+        pull.cancel()
+        tagPosition = ScrollOffset()
+    }
+
     func selectFolderDepth(_ depth: Int?) {
         guard folderView == .folders, folderDepth != depth,
               depth.map(Self.folderDepths.contains) ?? true else { return }
@@ -187,6 +206,7 @@ final class GallerySession {
         return false
     }
 
+    // The tag picker still needs the other matching rows while one folder is expanded.
     func visibleRows(for view: FolderView) -> [GalleryRow] {
         guard let groups = load.displayed?.rows else { return [] }
         let marks = catalog.marks
@@ -374,5 +394,12 @@ final class GallerySession {
         pull.cancel()
         mode = .browsing
         gridPosition.focus(url)
+    }
+}
+
+extension GalleryRowID {
+    var folderURL: URL? {
+        guard case .folder(let url, _, _) = self else { return nil }
+        return url
     }
 }

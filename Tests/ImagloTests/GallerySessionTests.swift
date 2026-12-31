@@ -259,6 +259,104 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     }
 }
 
+@Test @MainActor func folderTagsKeepNamesakesSeparateAndRespectSearchAndVisibility() async throws {
+    try await withSession { session, store in
+        let folder = session.library.downloadsRoot
+        for name in ["A/Photos/first.png", "B/Photos/second.png", "Hidden/private.png"] {
+            let file = folder.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        session.folderView = .folders
+        await session.loadContent(for: session.load.request)
+        let request = session.load.request
+        let hidden = try #require(session.files.first { $0.lastPathComponent == "private.png" })
+        _ = try await store.toggle(.hidden, for: [hidden])
+        try await session.catalog.refresh()
+        session.folderSort = .name
+        let tags = FolderTagOption.options(in: session)
+        #expect(tags.map(\.name) == ["Downloads 直下", "A / Photos", "B / Photos"])
+        let photos = FolderTagOption.matching("photos", in: tags)
+        try #require(photos.count == 2)
+        #expect(FolderTagOption.matching(" B/Photos ", in: tags).map(\.id) == [photos[1].id])
+        session.pull.receive(.began, dy: 80, atTop: true, refresh: {})
+        session.selectFolderTag(photos[0].id)
+        #expect(!session.pull.armed && session.folderTag?.images.map(\.lastPathComponent) == ["first.png"])
+        let position = session.tagPosition
+        session.selectFolderTag(photos[0].id)
+        #expect(session.tagPosition === position)
+        session.beginSearch()
+        session.searchText = "second"
+        await session.search(session.query)
+        #expect(session.folderTag?.id == photos[0].id)
+        let tagged = try #require(session.folderTag)
+        let filtered = session.section.visibleFiles(tagged.images, marks: session.catalog.marks, matching: session.matches)
+        #expect(filtered.isEmpty)
+        #expect(FolderTagOption.options(in: session).map(\.id) == [photos[1].id])
+        session.selectFolderTag(photos[1].id)
+        #expect(session.tagPosition !== position)
+        #expect(session.folderTag?.images.map(\.lastPathComponent) == ["second.png"])
+        session.closeSearch()
+        session.selectFolderTag(nil)
+        #expect(session.folderTag == nil && session.load.request == request)
+        #expect(FolderTagOption.options(in: session).map(\.id) == tags.map(\.id))
+    }
+}
+
+@Test @MainActor func folderTagsFollowAcceptedSnapshotsAndNeverCrossSources() async throws {
+    try await withSession { session, _ in
+        let library = session.library
+        let downloads = library.downloadsRoot
+        for root in [downloads, library.generatedRoot] {
+            let album = root.appendingPathComponent("Album", isDirectory: true)
+            try FileManager.default.createDirectory(at: album, withIntermediateDirectories: true)
+            for name in ["photo.gif", "video.mov"] { try Data().write(to: album.appendingPathComponent(name)) }
+        }
+        session.folderView = .folders
+        for tab in [GallerySection.gifs, .videos] {
+            session.selectAlbum(tab)
+            await session.loadContent(for: session.load.request)
+            let tags = FolderTagOption.options(in: session)
+            #expect(tags.map(\.name).sorted() == ["Downloads / Album", "Generated / Album"])
+            let tag = try #require(tags.first { $0.name == "Downloads / Album" })
+            session.selectFolderTag(tag.id)
+            #expect(session.folderTag?.images.map(\.lastPathComponent) == [tab == .gifs ? "photo.gif" : "video.mov"])
+            session.selectMediaSource(.folder(downloads))
+            #expect(session.folderTag == nil)
+            await session.loadContent(for: session.load.request)
+            session.selectFolderTag(tag.id)
+            #expect(session.folderTag?.id == tag.id)
+        }
+        session.openFolder(downloads)
+        #expect(session.folderTag == nil)
+        await session.loadContent(for: session.load.request)
+        let album = try #require(FolderTagOption.options(in: session).first { $0.name == "Album" })
+        session.selectFolderTag(album.id)
+        let position = session.tagPosition
+        try Data().write(to: downloads.appendingPathComponent("Album/new.jpg"))
+        session.refresh()
+        await session.loadContent(for: session.load.request)
+        #expect(session.folderTag?.images.count == 3 && session.tagPosition === position)
+        session.selectFolderDepth(0)
+        let obsolete = session.load.request
+        session.selectFolderDepth(1)
+        await session.loadContent(for: obsolete)
+        #expect(session.folderTag?.id == album.id)
+        await session.loadContent(for: session.load.request)
+        #expect(session.folderTag?.id.folderURL == album.id.folderURL && session.folderTag?.images.count == 3)
+        session.selectFolderDepth(0)
+        await session.loadContent(for: session.load.request)
+        #expect(session.folderTag == nil)
+        session.selectFolderTag(album.id)
+        #expect(session.folderTag == nil)
+        let root = try #require(FolderTagOption.options(in: session).first)
+        session.selectFolderTag(root.id)
+        #expect(session.folderTag?.images.count == 6)
+        session.folderView = .all
+        #expect(session.folderTag == nil)
+    }
+}
+
 @Test @MainActor func folderOrderComparesPathsOneComponentAtATime() async throws {
     try await withSession { session, _ in
         let root = session.library.downloadsRoot.appendingPathComponent("Root", isDirectory: true)

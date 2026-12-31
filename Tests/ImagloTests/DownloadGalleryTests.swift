@@ -8,6 +8,34 @@ enum TestFolder: String, CaseIterable {
     case downloads, generated, ordinary
 }
 
+private struct PressTagButtons: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onAppear { configuration.trigger() }
+    }
+}
+
+@Test @MainActor func folderTagListSelectsAndClearsUsingButtons() async throws {
+    _ = NSApplication.shared
+    let options = ["A", "B"].map { name in
+        let folder = URL.temporaryDirectory.appendingPathComponent(name + "/Photos", isDirectory: true)
+        return FolderTagOption(id: .folder(folder, media: .images), name: name + " / Photos")
+    }
+    var selections = Set<GalleryRowID?>()
+    let list = FolderTagList(options: options, selected: options[0].id) { selections.insert($0) }
+    let host = NSHostingView(rootView: list.buttonStyle(PressTagButtons()))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 312, height: 160),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    defer { window.contentView = nil }
+    let deadline = ContinuousClock.now + .seconds(2)
+    while selections.count < 3 && ContinuousClock.now < deadline {
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(selections == [nil, options[0].id, options[1].id])
+    #expect(!window.isVisible)
+}
+
 @MainActor
 @Test func horizontalRowFitsTallestImageAndShrinksWhenFiltered() async throws {
     _ = NSApplication.shared
@@ -207,6 +235,24 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         #expect(grouped.map { $0.files.count }.sorted() == [1, 1, 1, 3])
         try await checkSizes(grouped)
         #expect(defaults.string(forKey: "downloadsView") == (kind == .downloads ? "フォルダ別" : nil))
+        let snapshot = session.load.displayed?.id
+        let option = try #require(FolderTagOption.options(in: session).first { $0.name == "B / Photos" })
+        let rowPosition = try #require(session.rowPositions[option.id])
+        let tag = try #require(FolderTagControl(session: session, id: option.id))
+        #expect(!tag.selected)
+        tag.toggle()
+        let focused = try await waitForGrids(1)
+        #expect(focused.count == 1 && focused.first?.horizontal == false)
+        #expect(focused.first?.files.map(\.lastPathComponent) == ["b.png"])
+        #expect(focused.first?.position === session.tagPosition && session.tagPosition !== rowPosition)
+        #expect(focused.first?.square == square && focused.first?.size == .medium)
+        let clear = try #require(FolderTagControl(session: session, id: option.id))
+        #expect(clear.selected)
+        clear.toggle()
+        let original = try await waitForGrids(4)
+        #expect(original.count == 4 && original.allSatisfy { $0.horizontal })
+        #expect(original.contains { $0.position === rowPosition })
+        #expect(session.load.displayed?.id == snapshot && !session.load.loading)
         if #available(macOS 14.4, *) {
             // Host the same menu content without opening a popup on the user's desktop.
             func menu() -> NSMenu {

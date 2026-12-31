@@ -100,6 +100,8 @@ Every folder offers **All** (`一覧`), **By Date** (`日付別`), and **By Fold
 
 Choose **By Folder** to browse images, GIFs, and videos together across subfolders, even if the folder you opened contains no files of its own. With **All levels** (`全階層`, the default), each folder with media gets a row labeled by its relative path. Files directly in the open folder get their own row. The row with the newest item comes first.
 
+**Folder tags** turn those headings into shortcuts. Click a heading to fill the grid with just that row, or open **Tags** (`タグ`) to search by folder name or path. Folders with the same name stay separate. Click the × beside the heading or choose **All folders** (`すべてのフォルダ`) to return to the rows. Switching tags keeps the row’s file order and doesn’t rescan the folder or write Finder tags.
+
 Use the depth menu next to **By Folder** (or **表示 → 階層** in compact windows) to choose a limit from 1 to 10. **Include deeper folders** (`下位フォルダも含める`) is on by default. At one level, `A/B/photo.jpg` appears in the row for `A`. Uncheck the option to skip deeper folders entirely. The zero-level option groups everything into one row per source (`ルートごと`) when checked, or shows only files at the root (`直下のみ`) when unchecked.
 
 All folders and media tabs share both depth settings and remember them across launches. A grouped row has its own manual order, separate from the order of files directly in that folder. Grouping never moves files.
