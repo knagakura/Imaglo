@@ -79,8 +79,7 @@ final class GallerySession {
     var availableViews: [FolderView] {
         if section.hasSourcePicker, source != nil { return [.all, .folders] }
         guard section == .folder, let folder else { return [] }
-        if library.isDownloads(folder) { return [.all, .day, .folders] }
-        return library.supportsChats(in: folder) ? [.all, .day, .chat] : [.all, .day]
+        return library.supportsChats(in: folder) ? [.all, .day, .chat, .folders] : [.all, .day, .folders]
     }
 
     var folderView: FolderView {

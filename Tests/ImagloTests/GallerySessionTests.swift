@@ -184,6 +184,41 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     }
 }
 
+@Test @MainActor func folderRowsStartAtTheOpenFolderAndIgnorePreviousScans() async throws {
+    try await withSession { session, _ in
+        let root = session.library.downloadsRoot.deletingLastPathComponent().appendingPathComponent("Photos", isDirectory: true)
+        let album = root.appendingPathComponent("Album", isDirectory: true)
+        let nested = album.appendingPathComponent("Trip", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try Data().write(to: nested.appendingPathComponent("one.jpg"))
+
+        session.openFolder(root)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.isEmpty && session.folderView == .all)
+        session.folderView = .folders
+        session.selectFolderDepth(1)
+        let stale = session.load.request
+        session.openFolder(album)
+        #expect(session.folderView == .all)
+        session.folderView = .folders
+        await session.loadContent(for: session.load.request)
+        await session.loadContent(for: stale)
+        let child = try #require(session.visibleRows(for: .folders).first)
+        #expect(child.id == .folder(nested, media: .images, includesDescendants: true))
+        #expect(child.images.map(\.lastPathComponent) == ["one.jpg"])
+        session.folderView = .day
+
+        session.openFolder(root)
+        #expect(session.folderView == .folders && session.folderDepth == 1)
+        await session.loadContent(for: session.load.request)
+        let parent = try #require(session.visibleRows(for: .folders).first)
+        #expect(parent.id == .folder(album, media: .images, includesDescendants: true))
+        #expect(parent.images == child.images)
+        session.openFolder(album)
+        #expect(session.folderView == .day)
+    }
+}
+
 @Test @MainActor func mediaFolderDepthFollowsEachSourceAndIgnoresStaleResults() async throws {
     try await withSession { session, _ in
         let library = session.library
@@ -285,7 +320,7 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         for folder in [first, second] {
             session.openFolder(folder)
             #expect(!session.showsGeneratedImages && session.source == .folder(folder))
-            #expect(session.availableViews == [.all, .day])
+            #expect(session.availableViews == [.all, .day, .folders])
             session.folderView = .chat
             #expect(session.folderView == .all)
             for (tab, name) in [(GallerySection.gifs, "sample.gif"), (.videos, "clip.mov")] {
@@ -416,7 +451,7 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         #expect(session.rowPositions[day] === dayPosition)
         #expect(session.rowPositions[group] === chatPosition)
         session.openFolder(chat)
-        #expect(session.folderView == .all && session.availableViews == [.all, .day])
+        #expect(session.folderView == .all && session.availableViews == [.all, .day, .folders])
         session.openFolder(generated)
         #expect(session.folderView == .day)
     }

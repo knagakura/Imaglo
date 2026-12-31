@@ -105,12 +105,18 @@ import Testing
     #expect(gifs.rows.folders.count == 1 && gifs.rows.folders.first?.id != mixed.rows.folders.first?.id)
     let videos = try await library.snapshot(from: .combined, media: .videos, byFolder: true)
     #expect(videos.rows.folders.map { $0.images.map(\.lastPathComponent) } == [["movie.mov"], ["three.mp4"], ["top.mov"]])
-    let ordinary = try await library.snapshot(from: .folder(downloads.appendingPathComponent("A")),
-                                               media: .images, byFolder: true)
+    let album = downloads.appendingPathComponent("A", isDirectory: true)
+    let ordinary = try await library.snapshot(in: album)
     #expect(ordinary.files.isEmpty && ordinary.rows.isEmpty)
+    let nested = try await library.snapshot(from: .folder(album), media: .images, byFolder: true)
+    #expect(nested.files == mixed.rows.folders.first?.images)
+    #expect(nested.rows.folders.map(\.id) == [.folder(album.appendingPathComponent("Photos", isDirectory: true), media: .images)])
+    let folded = try await library.snapshot(from: .folder(album), media: .images, byFolder: true, maxFolderDepth: 0)
+    #expect(folded.rows.folders.map(\.id) == [.folder(album, media: .images, includesDescendants: true)])
+    #expect(folded.files == nested.files)
     let cancelled = Task {
         withUnsafeCurrentTask { $0?.cancel() }
-        return try await library.snapshot(from: .folder(downloads), media: .images, byFolder: true)
+        return try await library.snapshot(from: .folder(album), media: .images, byFolder: true)
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
 }

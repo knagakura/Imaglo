@@ -80,8 +80,7 @@ public actor Library {
                          maxFolderDepth: Int? = nil, includeDeeperFolders: Bool = true) throws
         -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         var entries = [Entry]()
-        let groupFolders = byFolder && (media != .images || source == .combined || isDownloads(source.folderURL))
-        let rowDepth = groupFolders ? max(0, maxFolderDepth ?? Int.max) : Int.max
+        let rowDepth = byFolder ? max(0, maxFolderDepth ?? Int.max) : Int.max
         let scanDepth = includeDeeperFolders ? Int.max : rowDepth
         let foldDepth = includeDeeperFolders ? rowDepth : Int.max
         let roots = source.folderURL.map { [$0] } ?? [generatedRoot, downloadsRoot]
@@ -89,18 +88,17 @@ public actor Library {
         for root in roots {
             try Task.checkCancellation()
             if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
-            let recursive = groupFolders && (media != .images || isDownloads(root))
             do {
-                entries += try files(in: root, media: media, recursive: recursive,
+                entries += try files(in: root, media: media, recursive: byFolder,
                                      maxDepth: scanDepth, foldDepth: foldDepth)
             } catch let error as CocoaError where source == .combined &&
                 (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
                 // Generated Images may not exist on this Mac.
                 continue
             }
-            if !recursive, supportsChats(in: root), scanDepth > 0 {
+            if !byFolder, supportsChats(in: root) {
                 for child in try chatFolders(in: root) {
-                    entries += try files(in: child, media: media, groupedUnder: foldDepth == 0 ? root : nil)
+                    entries += try files(in: child, media: media)
                 }
             }
         }
@@ -119,7 +117,7 @@ public actor Library {
         sorted.reserveCapacity(entries.count)
         var modified = [URL: Date](minimumCapacity: entries.count)
         var rows = GalleryRows()
-        let groupDays = !groupFolders && media == .images && source.folderURL != nil
+        let groupDays = !byFolder && media == .images && source.folderURL != nil
         let groupChats = groupDays && supportsChats(in: source.folderURL)
         var directoryIndices: [URL: Int] = [:]
         var directories: [GalleryRow] = []
@@ -128,13 +126,13 @@ public actor Library {
             try Task.checkCancellation()
             sorted.append(entry.url)
             modified[entry.url] = entry.modified
-            if groupFolders || groupChats {
+            if byFolder || groupChats {
                 let parent = entry.groupedUnder ?? entry.url.deletingLastPathComponent()
                 if let index = directoryIndices[parent] {
                     directories[index].images.append(entry.url)
                 } else {
                     // Normalize once per folder, just like the configured library roots.
-                    let id: GalleryRowID = groupFolders
+                    let id: GalleryRowID = byFolder
                         ? .folder(parent.standardizedFileURL, media: media, includesDescendants: entry.groupedUnder != nil)
                         : .chat(parent)
                     directoryIndices[parent] = directories.count
@@ -154,7 +152,7 @@ public actor Library {
             }
             rows.days[rows.days.count - 1].images.append(entry.url)
         }
-        if groupFolders { rows.folders = directories }
+        if byFolder { rows.folders = directories }
         if groupChats { rows.chats = directories }
         try Task.checkCancellation()
         return (sorted, rows, modified)
@@ -172,13 +170,13 @@ public actor Library {
     }
 
     private func files(in folder: URL, media: FolderMedia, recursive: Bool = false,
-                       maxDepth: Int = .max, foldDepth: Int = .max, groupedUnder: URL? = nil) throws -> [Entry] {
+                       maxDepth: Int = .max, foldDepth: Int = .max) throws -> [Entry] {
         try Task.checkCancellation()
         var keys: Set<URLResourceKey> = [.isRegularFileKey, .creationDateKey, .contentModificationDateKey]
         if recursive { keys.formUnion([.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]) }
         var types = [String: Bool]()
         var entries = [Entry]()
-        var pending = [(folder, 0, groupedUnder)]
+        var pending: [(URL, Int, URL?)] = [(folder, 0, nil)]
         while let (directory, depth, inheritedGroup) = pending.popLast() {
             try Task.checkCancellation()
             // Carry the boundary folder down the tree without shortening any file URL.
@@ -188,7 +186,7 @@ public actor Library {
                 children = try FileManager.default.contentsOfDirectory(
                     at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
             } catch where directory != folder {
-                // A protected or vanished subfolder must not hide the rest of Downloads.
+                // A protected or vanished subfolder must not hide the rest of the tree.
                 continue
             }
             for url in children {
