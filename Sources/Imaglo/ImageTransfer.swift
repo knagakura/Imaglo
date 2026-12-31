@@ -11,14 +11,15 @@ final class ImageTransfer {
 
     init(board: NSPasteboard = .general) { self.board = board }
 
-    func copy(_ urls: [URL]) {
+    func copy(_ urls: [URL], asFiles: Bool = false) {
         guard !urls.isEmpty else { return }
         pending?.cancel()
         let version = board.changeCount
         message = nil
         pending = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let objects: [NSPasteboardWriting]
-            if urls.count == 1, let url = urls.first, !FolderMedia.videos.includes(url) {
+            if !asFiles, urls.count == 1, let url = urls.first, !FolderMedia.videos.includes(url) {
                 let payload = await Self.readOriginal(url)
                 guard !Task.isCancelled else { return }
                 if let payload {
@@ -41,7 +42,8 @@ final class ImageTransfer {
                 board.clearContents()
                 success = board.writeObjects(objects)
             }
-            message = success ? "コピーしました" : "コピーできませんでした"
+            let confirmation = asFiles ? "\(urls.count.formatted())件のファイルをコピーしました" : "コピーしました"
+            message = success ? confirmation : "コピーできませんでした"
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { message = nil }
         }

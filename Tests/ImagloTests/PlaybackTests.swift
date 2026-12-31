@@ -720,23 +720,27 @@ func videoClicksPlayIndependentlyAndDoubleClickOpensPreview(horizontal: Bool) as
         tiles[index].view.layer?.sublayers?.compactMap { $0 as? AVPlayerLayer }.first
     }
     let gesture = try #require(grid.gestureRecognizers.compactMap { $0 as? VideoClick }.first)
-    func click(_ index: Int, count: Int = 1) throws {
+    func click(_ index: Int, count: Int = 1, flags: NSEvent.ModifierFlags = []) throws {
         let view = tiles[index].view
         let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+            let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: count, pressure: 1))
             if type == .leftMouseDown {
                 gesture.mouseDown(with: event)
-                if count == 2 { grid.mouseDown(with: event) }
+                if count == 2 || flags.contains(.shift) { grid.mouseDown(with: event) }
             } else {
                 gesture.mouseUp(with: event)
+                if flags.contains(.shift) { grid.mouseUp(with: event) }
             }
         }
     }
     #expect(layer(0) == nil && layer(1) == nil)
     try click(0)
+    try click(1, flags: .shift)
+    #expect(grid.selectedFiles == urls)
+    #expect(layer(0) != nil && layer(1) == nil)
     try click(1)
     #expect(previews.isEmpty)
     #expect(grid.selectedFiles == [urls[1]])

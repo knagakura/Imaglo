@@ -49,6 +49,8 @@ final class GalleryCollectionView: NSCollectionView {
     private var drag: (number: Int, indices: IndexSet)?
     private let insertionLine = CALayer()
     private var lastPress: (path: IndexPath, selection: Set<IndexPath>)?
+    // The endpoint changes on every Shift-click. The anchor follows its file across reorders.
+    private var rangeAnchor: URL?
 
     func isTileButton(_ event: NSEvent) -> Bool {
         hitTest(superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) is TileButton
@@ -148,6 +150,7 @@ final class GalleryCollectionView: NSCollectionView {
         if drag != nil {
             endReorder()
         } else if !selectionIndexPaths.isEmpty {
+            rangeAnchor = nil
             deselectAll(sender)
         } else {
             (dataSource as? CollectionGrid.Source)?.model.actions.exitShuffle?()
@@ -167,6 +170,7 @@ final class GalleryCollectionView: NSCollectionView {
               let tile = currentTile(at: path), tile.videoRequest == pressed else { return }
         window?.makeFirstResponder(self)
         lastPress = (path, selectionIndexPaths)
+        rangeAnchor = pressed.url
         selectionIndexPaths = [path]
         tile.toggleVideo()
     }
@@ -179,9 +183,30 @@ final class GalleryCollectionView: NSCollectionView {
         return true
     }
 
+    private func selectRange(to path: IndexPath, adding: Bool) {
+        guard let files = displayedFiles, currentTile(at: path) != nil else { return }
+        let selected = selectionIndexPaths
+        let anchor = selected.first { files.indices.contains($0.item) && files[$0.item] == rangeAnchor }
+            ?? (selected.count == 1 ? selected.first : nil) ?? path
+        guard files.indices.contains(anchor.item) else { return }
+        let range = min(anchor.item, path.item)...max(anchor.item, path.item)
+        var next = adding ? selected : Set<IndexPath>()
+        next.reserveCapacity(range.count)
+        for index in range { next.insert(IndexPath(item: index, section: path.section)) }
+        window?.makeFirstResponder(self)
+        rangeAnchor = files[anchor.item]
+        lastPress = (path, selected)
+        selectionIndexPaths = next
+    }
+
     override func mouseDown(with event: NSEvent) {
         let path = indexPathForItem(at: convert(event.locationInWindow, from: nil))
-        if event.clickCount == 2, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if flags.contains(.shift), flags.isDisjoint(with: [.control, .option]), let path {
+            if !isTileButton(event) { selectRange(to: path, adding: flags.contains(.command)) }
+            return
+        }
+        if event.clickCount == 2, flags.isEmpty,
            let path, currentTile(at: path) != nil {
             // The first click may already have collapsed a multiple selection.
             if let lastPress, lastPress.path == path, lastPress.selection.contains(path),
@@ -190,6 +215,7 @@ final class GalleryCollectionView: NSCollectionView {
             }
             if preview(at: path) { return }
         }
+        rangeAnchor = path.flatMap { currentTile(at: $0)?.url }
         lastPress = path.map { ($0, selectionIndexPaths) }
         super.mouseDown(with: event)
     }
@@ -212,7 +238,10 @@ final class GalleryCollectionView: NSCollectionView {
               let tile = item(at: path) as? Tile, source.model.files.indices.contains(path.item),
               tile.url == source.model.files[path.item] else { return nil }
         window?.makeFirstResponder(self)
-        if !selectionIndexPaths.contains(path) { selectionIndexPaths = [path] }
+        if !selectionIndexPaths.contains(path) {
+            rangeAnchor = tile.url
+            selectionIndexPaths = [path]
+        }
         let menu = NSMenu()
         for command in source.model.actions.commands(for: selectedFiles) {
             let item = menu.addItem(withTitle: command.title, action: #selector(runCommand(_:)), keyEquivalent: "")

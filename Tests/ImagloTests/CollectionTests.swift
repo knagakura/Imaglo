@@ -16,6 +16,82 @@ private final class Items: NSObject, NSCollectionViewDataSource {
 }
 
 @MainActor
+@Test(arguments: [false, true], [false, true])
+func shiftClickSelectsTheDisplayedRangeWithinOneGrid(horizontal: Bool, square: Bool) throws {
+    _ = NSApplication.shared
+    let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let files = (0..<36).map { root.appendingPathComponent("\($0).png") }
+    func model(_ urls: [URL]) -> CollectionGrid {
+        CollectionGrid(files: urls, size: .tiny, square: square, horizontal: horizontal,
+                       preview: { _ in Issue.record("Selection opened a preview") },
+                       commit: { _ in Issue.record("Selection reordered files") })
+    }
+    let initial = model(files)
+    let source = initial.makeCoordinator()
+    let scroll = initial.makeScrollView(source: source)
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = scroll
+    defer {
+        CollectionGrid.dismantleNSView(scroll, coordinator: source)
+        window.contentView = nil
+    }
+    scroll.layoutSubtreeIfNeeded()
+    let grid = try #require(scroll.documentView as? GalleryCollectionView)
+    grid.reloadData()
+    grid.layoutSubtreeIfNeeded()
+    func click(_ index: Int, flags: NSEvent.ModifierFlags = .shift) throws {
+        let path = IndexPath(item: index, section: 0)
+        grid.scrollToItems(at: [path], scrollPosition: horizontal ? .centeredHorizontally : .centeredVertically)
+        grid.layoutSubtreeIfNeeded()
+        let view = try #require(grid.item(at: path)?.view)
+        let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        grid.mouseDown(with: try mouse(.leftMouseDown))
+        grid.mouseUp(with: try mouse(.leftMouseUp))
+    }
+
+    try click(3, flags: [])
+    try #require(grid.selectedFiles == [files[3]])
+    try click(5)
+    #expect(grid.selectedFiles == Array(files[3...5]))
+    try click(1)
+    #expect(grid.selectedFiles == Array(files[1...3]))
+    try click(2)
+    #expect(grid.selectedFiles == Array(files[2...3]))
+    try click(5, flags: [.command, .shift])
+    #expect(grid.selectedFiles == Array(files[2...5]))
+    try click(33)
+    #expect(grid.selectedFiles == Array(files[3...33]))
+    grid.beginReorder(number: 7, indices: IndexSet(integersIn: 3...33))
+    try click(32)
+    grid.cancelOperation(nil)
+    #expect(grid.selectedFiles == Array(files[3...33]))
+    let reordered = Array(files.reversed())
+    source.update(model(reordered), in: scroll)
+    grid.layoutSubtreeIfNeeded()
+    try click(30)
+    #expect(grid.selectedFiles == Array(reordered[30...32]))
+    grid.cancelOperation(nil)
+    try click(1)
+    #expect(grid.selectedFiles == [reordered[1]])
+    try click(3, flags: .command)
+    #expect(grid.selectedFiles == [reordered[1], reordered[3]])
+    try click(5, flags: [.command, .shift])
+    #expect(grid.selectedFiles == [reordered[1]] + Array(reordered[3...5]))
+    let inserted = [root.appendingPathComponent("new.png")] + reordered
+    source.update(model(inserted), in: scroll)
+    grid.layoutSubtreeIfNeeded()
+    try click(2)
+    #expect(grid.selectedFiles == Array(inserted[2...4]))
+    #expect(!window.isVisible)
+}
+
+@MainActor
 @Test func escapeOnlyClearsSelectionInReceivingGrid() throws {
     _ = NSApplication.shared
     let source = Items()

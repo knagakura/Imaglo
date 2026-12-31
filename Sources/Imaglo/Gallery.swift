@@ -162,6 +162,7 @@ struct GalleryBrowser: View {
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
                                         scope: session.orderScope,
                                         files: session.files, size: size, square: square,
+                                        showsFolderCopy: session.source?.folderURL != nil && session.shuffle == nil,
                                         position: session.gridPosition, preview: showPreview,
                                         allowsPlayback: session.shuffle == nil && preview == nil,
                                         snapshot: session.load.displayed)
@@ -240,6 +241,7 @@ struct GalleryBrowser: View {
                                     position: session.rowPositions[row.id] ?? ScrollOffset(),
                                     preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                                     snapshot: session.load.displayed)
+                            .buttonStyle(.borderless)
                             .containerRelativeFrame(.horizontal, alignment: .leading)
                             .background(RowPrefetch.Visibility(index: index))
                     }

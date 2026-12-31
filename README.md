@@ -138,6 +138,8 @@ In **By Folder**, the same menu has separate sections for folders and their cont
 
 At size **1**, only **Copy** appears in the upper-right corner of each thumbnail. Sizes **2–5** and the full preview also show **Favorite** and **Move to Trash**. Each button acts only on that item, even in a multiple selection. The star turns yellow for favorites. Moving a file to the macOS Trash requires confirmation and affects the original file. Use Hide instead to keep it on disk in its current location.
 
+To copy a whole folder row, click the copy icon next to its count. In **All**, the same action is in the toolbar when browsing a single folder. It copies the listed files in display order, including items offscreen but excluding hidden items and search misses. Even a single result is copied as a file you can paste into Finder. Your selection stays intact.
+
 Refreshing keeps the gallery in view. Pull down at the top until the arrow changes color, then release. Supported trackpads give a single tactile cue. Pull back before releasing to cancel. A small spinner appears at the top while Imaglo checks for changes. If the scan fails, you can retry without losing the current view.
 
 | Action | Mouse or keyboard |
@@ -146,6 +148,8 @@ Refreshing keeps the gallery in view. Pull down at the top until the arrow chang
 | Refresh the current gallery | Pull down from the top and release, or press <kbd>⌘R</kbd> |
 | Find images by filename | <kbd>⌘F</kbd> |
 | Select multiple images | Hold <kbd>⌘</kbd> and click each image |
+| Select a range in one grid or row | Click the first item, then <kbd>Shift</kbd>-click the last. Repeat to adjust the range. |
+| Add a range to the selection | <kbd>⌘</kbd> + <kbd>Shift</kbd>-click |
 | Toggle favorites for the selection | <kbd>F</kbd> |
 | Copy one full-resolution image, a video file, or several files | <kbd>⌘C</kbd> |
 | Reveal the selection in Finder | Right-click → **Finderに表示** |

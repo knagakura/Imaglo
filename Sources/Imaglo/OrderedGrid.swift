@@ -12,6 +12,7 @@ struct OrderedGrid: View {
     let size: TileSize
     let square: Bool
     var row: (id: GalleryRowID, folder: URL)?
+    var showsFolderCopy = false
     let position: ScrollOffset
     let preview: (PreviewTarget) -> Void
     var chatPull: ((PullToRefresh.Phase, CGFloat) -> Void)?
@@ -39,11 +40,17 @@ struct OrderedGrid: View {
         Group {
             if let row {
                 VStack(alignment: .leading) {
-                    GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count)
+                        if case .folder = row.id { copyAllButton(visible) }
+                    }
                     content(visible)
                 }
             } else {
                 content(visible)
+                    .toolbar {
+                        if showsFolderCopy { copyAllButton(visible) }
+                    }
             }
         }
         .task(id: Load(urls: files, byName: book.sort == .name)) {
@@ -54,6 +61,19 @@ struct OrderedGrid: View {
                 named = names
                 order = loaded
             }
+        }
+    }
+
+    @ViewBuilder private func copyAllButton(_ visible: [URL]) -> some View {
+        if let transfer = actions.transfer {
+            let title = "このフォルダの\(visible.count.formatted())件のファイルをすべてコピー"
+            Button(title, systemImage: "doc.on.doc") {
+                transfer.copy(visible, asFiles: true)
+            }
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            .help(title)
+            .disabled(visible.isEmpty || order?.newest != files || (filtering && matches == nil))
         }
     }
 
