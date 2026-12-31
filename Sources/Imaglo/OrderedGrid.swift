@@ -23,7 +23,7 @@ struct OrderedGrid: View {
     @State private var order: ImageOrder?
     @State private var named: [URL] = []
 
-    private var horizontal: Bool { row != nil && tag?.selected != true }
+    private var horizontal: Bool { row != nil && row?.id.tagName == nil }
 
     private struct Load: Equatable {
         let urls: [URL]
@@ -45,8 +45,10 @@ struct OrderedGrid: View {
                 VStack(alignment: .leading) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count, tag: tag)
-                            .buttonStyle(.plain)
-                        if case .folder = row.id { copyAllButton(visible) }
+                        switch row.id {
+                        case .folder, .tag: copyAllButton(visible)
+                        case .day, .chat: EmptyView()
+                        }
                     }
                     content(visible)
                 }
@@ -70,7 +72,8 @@ struct OrderedGrid: View {
 
     @ViewBuilder private func copyAllButton(_ visible: [URL]) -> some View {
         if let transfer = actions.transfer {
-            let title = "このフォルダの\(visible.count.formatted())件のファイルをすべてコピー"
+            let target = row?.id.tagName == nil ? "このフォルダ" : "このタグ"
+            let title = "\(target)の\(visible.count.formatted())件のファイルをすべてコピー"
             Button(title, systemImage: "doc.on.doc") {
                 transfer.copy(visible, asFiles: true)
             }

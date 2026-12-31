@@ -14,6 +14,40 @@ import GalleryCore
     #expect(urls.map(\.lastPathComponent) == ["2.JPG", "10.png"])
 }
 
+@Test func folderTagsUseEveryRealComponentBelowTheSourceEvenWhenRowsAreFolded() async throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? fm.removeItem(at: root) }
+    let names = ["Travel/Kyoto/Night/a.png", "Work/Kyoto/b.gif", "Kyoto/Kyoto/c.mov",
+                 "Travel/Kyoto2/d.png", "Kyoto.jpg", ".hidden/private.png"]
+    for name in names {
+        let file = root.appendingPathComponent(name)
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: file)
+    }
+    let library = Library()
+    for depth: Int? in [nil, 0, 1, 2] {
+        let snapshot = try await library.snapshot(from: .folder(root), media: .images, byFolder: true,
+                                                  maxFolderDepth: depth)
+        let rows = snapshot.rows
+        #expect(rows.tagNames == ["Kyoto", "Kyoto2", "Night", "Travel", "Work"])
+        let kyoto = try #require(rows.folderTags["Kyoto"])
+        let expected = snapshot.files.filter { ["a.png", "b.gif", "c.mov"].contains($0.lastPathComponent) }
+        #expect(kyoto.images == expected && kyoto.images.count == 3)
+        #expect(rows.folderTags["Travel"]?.images.map(\.lastPathComponent).sorted() == ["a.png", "d.png"])
+        #expect(rows.folderTags["Night"]?.images.map(\.lastPathComponent) == ["a.png"])
+    }
+    let limited = try await library.snapshot(from: .folder(root), media: .images, byFolder: true,
+                                             maxFolderDepth: 2, includeDeeperFolders: false)
+    #expect(limited.rows.tagNames == ["Kyoto", "Kyoto2", "Travel", "Work"])
+    #expect(limited.rows.folderTags["Kyoto"]?.images.map(\.lastPathComponent).sorted() == ["b.gif", "c.mov"])
+    let nested = try await library.snapshot(from: .folder(root.appendingPathComponent("Travel", isDirectory: true)),
+                                            media: .images, byFolder: true)
+    #expect(nested.rows.tagNames == ["Kyoto", "Kyoto2", "Night"])
+    let flat = try await library.snapshot(in: root)
+    #expect(flat.rows.folderTags.isEmpty && flat.rows.tagNames.isEmpty)
+}
+
 @Test func snapshotsUseNaturalPathsOnlyForEqualCreationDates() async throws {
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     let fm = FileManager.default

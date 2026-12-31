@@ -14,7 +14,7 @@ struct SortOptions: View {
     }
 
     var body: some View {
-        if session.folderView == .folders {
+        if session.folderView == .folders && session.folderTag == nil {
             Section("フォルダの並び順") {
                 Picker("フォルダの並び順", selection: $session.folderSort) {
                     ForEach(FolderSort.allCases, id: \.self) { mode in

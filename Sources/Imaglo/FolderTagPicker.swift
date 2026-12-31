@@ -1,40 +1,44 @@
-import GalleryCore
 import SwiftUI
 
 struct FolderTagControl {
-    let selected: Bool
     let combined: Bool
-    let toggle: () -> Void
-
-    @MainActor init?(session: GallerySession, id: GalleryRowID) {
-        guard case .folder = id else { return nil }
-        let expanded = session.folderTag?.id == id
-        selected = expanded
-        combined = session.source == .combined
-        toggle = { session.selectFolderTag(expanded ? nil : id) }
-    }
+    let select: (String?) -> Void
 }
 
-struct FolderTagOption: Identifiable {
-    let id: GalleryRowID
-    let name: String
+struct FolderTagPath: View {
+    let components: [String]
+    let source: String?
+    let select: (String?) -> Void
 
-    @MainActor static func options(in session: GallerySession) -> [Self] {
-        guard let folder = session.folder else { return [] }
-        let source = session.source
-        return session.visibleRows(for: .folders).compactMap { row in
-            guard case .folder(let url, _, let folded) = row.id else { return nil }
-            let root = row.id.root(in: session.library, source: source, fallback: folder)
-            let name = GalleryRowHeader.folderName(url, in: root, includesDescendants: folded,
-                                                   combined: source == .combined)
-            return Self(id: row.id, name: name)
+    private func button(_ name: String) -> some View {
+        Button { select(name) } label: {
+            Text(verbatim: name).padding(.vertical, 2).contentShape(Rectangle())
         }
+        .help("「\(name)」で絞り込む")
     }
 
-    static func matching(_ query: String, in options: [Self]) -> [Self] {
-        let term = query.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .joined(separator: " / ")
-        return term.isEmpty ? options : options.filter { $0.name.localizedStandardContains(term) }
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                Image(systemName: "tag").foregroundStyle(.secondary)
+                if let source { Text(verbatim: source).foregroundStyle(.secondary) }
+                ForEach(components.indices, id: \.self) { index in
+                    if index > 0 || source != nil {
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    button(components[index])
+                }
+            }
+            .fixedSize()
+            Menu {
+                ForEach(components.indices, id: \.self) { index in button(components[index]) }
+            } label: {
+                let path = ([source].compactMap { $0 } + components).joined(separator: " / ")
+                Label(path, systemImage: "tag").truncationMode(.middle).help(path)
+            }
+            .menuStyle(.borderlessButton)
+        }
+        .font(.headline).lineLimit(1)
     }
 }
 
@@ -60,8 +64,8 @@ struct FolderTagPicker: View {
         .help("フォルダタグで絞り込む")
         .disabled(session.load.initial)
         .popover(isPresented: $presented, arrowEdge: .bottom) {
-            FolderTagList(options: FolderTagOption.options(in: session), selected: session.folderTag?.id) { id in
-                session.selectFolderTag(id)
+            FolderTagList(options: session.availableFolderTags, selected: session.folderTag?.id.tagName) { name in
+                session.selectFolderTag(name)
                 presented = false
             }
             .buttonStyle(.plain)
@@ -70,28 +74,29 @@ struct FolderTagPicker: View {
 }
 
 struct FolderTagList: View {
-    let options: [FolderTagOption]
-    let selected: GalleryRowID?
-    let select: (GalleryRowID?) -> Void
+    let options: [String]
+    let selected: String?
+    let select: (String?) -> Void
     @State private var query = ""
 
     var body: some View {
-        let results = FolderTagOption.matching(query, in: options)
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let results = term.isEmpty ? options : options.filter { $0.localizedStandardContains(term) }
         VStack(spacing: 8) {
-            TextField("フォルダ名で検索", text: $query)
+            TextField("タグ名で検索", text: $query)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { if let first = results.first { select(first.id) } }
+                .onSubmit { if let first = results.first { select(first) } }
             FolderTagChoice(option: nil, selected: selected == nil) { select(nil) }
             Divider()
             if results.isEmpty {
-                Text("該当するフォルダがありません").foregroundStyle(.secondary)
+                Text("該当するタグがありません").foregroundStyle(.secondary)
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(results) { option in
-                            FolderTagChoice(option: option, selected: option.id == selected) { select(option.id) }
-                                .help(option.id.folderURL?.path ?? option.name)
+                        ForEach(results, id: \.self) { name in
+                            FolderTagChoice(option: name, selected: name == selected) { select(name) }
+                                .help(name)
                         }
                     }
                 }
@@ -100,11 +105,10 @@ struct FolderTagList: View {
         .padding(12)
         .frame(width: 312, height: 100 + CGFloat(min(10, max(1, options.count))) * 30)
     }
-
 }
 
 private struct FolderTagChoice: View {
-    let option: FolderTagOption?
+    let option: String?
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
@@ -115,7 +119,7 @@ private struct FolderTagChoice: View {
     }
 
     var body: some View {
-        let name = option?.name ?? "すべてのフォルダ"
+        let name = option ?? "すべてのフォルダ"
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: option == nil ? "square.grid.2x2" : "tag")

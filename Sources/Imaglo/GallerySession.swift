@@ -67,8 +67,8 @@ final class GallerySession {
             guard oldValue.displayed?.id != load.displayed?.id else { return }
             folderCache = nil
             // Only an accepted snapshot can replace a tag's files or retire a missing folder.
-            if let url = folderTag?.id.folderURL {
-                folderTag = load.displayed?.rows.folders.first { $0.id.folderURL == url }
+            if let name = folderTag?.id.tagName {
+                folderTag = load.displayed?.rows.folderTags[name]
             }
         }
     }
@@ -153,10 +153,25 @@ final class GallerySession {
         }
     }
 
-    func selectFolderTag(_ id: GalleryRowID?) {
-        guard folderView == .folders, id != folderTag?.id else { return }
-        if let id {
-            guard let row = visibleRows(for: .folders).first(where: { $0.id == id }) else { return }
+    var availableFolderTags: [String] {
+        guard let rows = load.displayed?.rows else { return [] }
+        guard catalog.marks.hasHidden || matches != nil else { return rows.tagNames }
+        return rows.tagNames.filter { name in
+            guard let row = rows.folderTags[name] else { return false }
+            return hasVisibleFile(in: row)
+        }
+    }
+
+    private func hasVisibleFile(in row: GalleryRow) -> Bool {
+        let marks = catalog.marks
+        let filter = matches
+        return row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
+    }
+
+    func selectFolderTag(_ name: String?) {
+        guard folderView == .folders, name != folderTag?.id.tagName else { return }
+        if let name {
+            guard let row = load.displayed?.rows.folderTags[name], hasVisibleFile(in: row) else { return }
             folderTag = row
         } else {
             folderTag = nil
@@ -206,7 +221,6 @@ final class GallerySession {
         return false
     }
 
-    // The tag picker still needs the other matching rows while one folder is expanded.
     func visibleRows(for view: FolderView) -> [GalleryRow] {
         guard let groups = load.displayed?.rows else { return [] }
         let marks = catalog.marks
@@ -225,9 +239,7 @@ final class GallerySession {
             return ordered
         }
         if !marks.hasHidden && filter == nil { return rows }
-        return rows.filter { row in
-            row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
-        }
+        return rows.filter { hasVisibleFile(in: $0) }
     }
 
     func openFolder(_ url: URL) {
@@ -394,12 +406,5 @@ final class GallerySession {
         pull.cancel()
         mode = .browsing
         gridPosition.focus(url)
-    }
-}
-
-extension GalleryRowID {
-    var folderURL: URL? {
-        guard case .folder(let url, _, _) = self else { return nil }
-        return url
     }
 }

@@ -217,7 +217,7 @@ struct GalleryBrowser: View {
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: session.draw)
                     .disabled(showsRows || session.searchPresented || !session.canShuffle)
-            }.help(activeView == .folders
+            }.help(activeView == .folders && session.folderTag == nil
                 ? "フォルダ: \(session.folderSort.rawValue) / フォルダ内: \(book.sort.rawValue)"
                 : "並び順: " + book.sort.rawValue)
             .disabled(session.shuffle != nil || session.load.initial)
@@ -234,8 +234,8 @@ struct GalleryBrowser: View {
 
     private func rowGrid(_ row: GalleryRow, in folder: URL) -> some View {
         let root = row.id.root(in: session.library, source: session.source, fallback: folder)
-        let tag = FolderTagControl(session: session, id: row.id)
-        let position = tag?.selected == true ? session.tagPosition : (session.rowPositions[row.id] ?? ScrollOffset())
+        let tag = FolderTagControl(combined: session.source == .combined, select: session.selectFolderTag)
+        let position = row.id.tagName != nil ? session.tagPosition : (session.rowPositions[row.id] ?? ScrollOffset())
         return OrderedGrid(book: book, section: session.section, actions: actions,
                            matches: session.matches, filtering: !session.searchText.isEmpty,
                            scope: row.id.orderScope(in: folder, library: session.library),
@@ -296,32 +296,36 @@ struct GalleryRowHeader: View {
     }
 
     private var unit: String {
-        guard case .folder(_, let media, _) = id else { return "枚" }
-        return media == .videos ? "本" : media == .gifs ? "枚" : "件"
+        switch id {
+        case .folder(_, let media, _), .tag(_, let media, _):
+            return media == .videos ? "本" : media == .gifs ? "枚" : "件"
+        case .day, .chat: return "枚"
+        }
     }
 
     @ViewBuilder private var title: some View {
         switch id {
         case .folder(let url, _, let includesDescendants):
-            let name = Self.folderName(url, in: folder, includesDescendants: includesDescendants,
-                                       combined: tag?.combined == true)
-            if let tag {
-                let action = tag.selected ? "絞り込みを解除" : "このフォルダだけ表示"
-                Button(action: tag.toggle) {
-                    Label {
-                        Text(verbatim: name).truncationMode(.middle)
-                    } icon: {
-                        Image(systemName: tag.selected ? "xmark.circle.fill" : "tag")
-                            .foregroundStyle(tag.selected ? Color.accentColor : .secondary)
-                    }
-                    .font(.headline).contentShape(Rectangle())
-                }
-                .accessibilityLabel("\(name)、\(action)")
-                .help("\(action)\n\(url.path)")
+            let components = url.pathComponents.dropFirst(folder.pathComponents.count)
+            if let tag, !components.isEmpty {
+                FolderTagPath(components: Array(components), source: tag.combined ? folder.lastPathComponent : nil,
+                              select: tag.select)
             } else {
+                let name = Self.folderName(url, in: folder, includesDescendants: includesDescendants)
                 Label(name, systemImage: "folder").font(.headline).truncationMode(.middle)
                     .help(url.path).accessibilityAddTraits(.isHeader)
             }
+        case .tag(let name, _, _):
+            Button { tag?.select(nil) } label: {
+                Label {
+                    Text(verbatim: name).truncationMode(.middle)
+                } icon: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.accentColor)
+                }
+                .font(.headline).contentShape(Rectangle())
+            }
+            .accessibilityLabel("\(name)、絞り込みを解除")
+            .help("「\(name)」の絞り込みを解除")
         case .chat(let url):
             ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
                 .buttonStyle(.plain)
@@ -338,9 +342,9 @@ struct GalleryRowHeader: View {
         }
     }
 
-    static func folderName(_ url: URL, in root: URL, includesDescendants: Bool = false, combined: Bool = false) -> String {
+    static func folderName(_ url: URL, in root: URL, includesDescendants: Bool = false) -> String {
         let relative = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: " / ")
-        if !relative.isEmpty { return combined ? "\(root.lastPathComponent) / \(relative)" : relative }
+        if !relative.isEmpty { return relative }
         return includesDescendants ? root.lastPathComponent : "\(root.lastPathComponent) 直下"
     }
 }
@@ -359,6 +363,8 @@ extension GalleryRowID {
         case .folder(let url, let media, let includesDescendants):
             let kind = includesDescendants ? "tree" : "folder"
             return "downloads:\(kind):\(media.rawValue):" + url.path
+        case .tag(let name, let media, let source):
+            return "tag:\(media.rawValue):\(name)/" + (source.folderURL?.path ?? "combined")
         case .chat(let url): return "chat:" + url.path
         case .day(let day):
             let stamp = day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown"

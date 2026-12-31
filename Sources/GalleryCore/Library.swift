@@ -18,6 +18,12 @@ public enum GalleryRowID: Hashable, Sendable {
     case chat(URL)
     case day(Date?)
     case folder(URL, media: FolderMedia, includesDescendants: Bool = false)
+    case tag(String, media: FolderMedia, source: MediaSource)
+
+    public var tagName: String? {
+        guard case .tag(let name, _, _) = self else { return nil }
+        return name
+    }
 }
 
 public struct ImageRow<ID: Hashable & Sendable>: Identifiable, Sendable {
@@ -32,6 +38,8 @@ public struct GalleryRows: Sendable {
     public fileprivate(set) var days: [GalleryRow] = []
     public fileprivate(set) var chats: [GalleryRow] = []
     public fileprivate(set) var folders: [GalleryRow] = []
+    public fileprivate(set) var folderTags: [String: GalleryRow] = [:]
+    public fileprivate(set) var tagNames: [String] = []
 
     public init() {}
     public var isEmpty: Bool { days.isEmpty && chats.isEmpty && folders.isEmpty }
@@ -126,6 +134,10 @@ public actor Library {
             try Task.checkCancellation()
             sorted.append(entry.url)
             modified[entry.url] = entry.modified
+            for name in entry.tags {
+                let id = GalleryRowID.tag(name, media: media, source: source)
+                rows.folderTags[name, default: GalleryRow(id: id, images: [])].images.append(entry.url)
+            }
             if byFolder || groupChats {
                 let parent = entry.groupedUnder ?? entry.url.deletingLastPathComponent()
                 if let index = directoryIndices[parent] {
@@ -152,7 +164,10 @@ public actor Library {
             }
             rows.days[rows.days.count - 1].images.append(entry.url)
         }
-        if byFolder { rows.folders = directories }
+        if byFolder {
+            rows.folders = directories
+            rows.tagNames = rows.folderTags.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        }
         if groupChats { rows.chats = directories }
         try Task.checkCancellation()
         return (sorted, rows, modified)
@@ -167,6 +182,7 @@ public actor Library {
         let date: Date
         let modified: Date?
         let groupedUnder: URL?
+        let tags: Set<String>
     }
 
     private func files(in folder: URL, media: FolderMedia, recursive: Bool = false,
@@ -181,6 +197,9 @@ public actor Library {
             try Task.checkCancellation()
             // Carry the boundary folder down the tree without shortening any file URL.
             let group = depth == foldDepth ? directory : inheritedGroup
+            // The real path below the source supplies tags, even for folded rows.
+            // Deduplicate repeated names once per directory, not once per file.
+            let tags = depth == 0 ? Set<String>() : Set(directory.pathComponents.suffix(depth))
             let children: [URL]
             do {
                 children = try FileManager.default.contentsOfDirectory(
@@ -206,7 +225,7 @@ public actor Library {
                 }
                 guard types[ext] == true, info.isRegularFile == true else { continue }
                 entries.append(Entry(url: url, date: info.creationDate ?? info.contentModificationDate ?? .distantPast,
-                                     modified: info.contentModificationDate, groupedUnder: group))
+                                     modified: info.contentModificationDate, groupedUnder: group, tags: tags))
             }
         }
         return entries
