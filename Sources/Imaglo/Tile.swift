@@ -17,6 +17,12 @@ final class Tile: NSCollectionViewItem {
     private var current: ImageRequest?
     private var thumbnails = ThumbnailQueue.shared
     private let surface = TileSurface()
+    var size: TileSize = .medium {
+        didSet {
+            guard oldValue != size, let current else { return }
+            surface.bind(current, video: isVideo, size: size)
+        }
+    }
     override var isSelected: Bool {
         didSet {
             surface.layer?.borderColor = NSColor.controlAccentColor.cgColor
@@ -185,7 +191,7 @@ final class Tile: NSCollectionViewItem {
                               measured: @escaping (URL, CGFloat) -> Void) {
         let request = ImageRequest(url)
         current = request
-        surface.bind(request, video: isVideo)
+        surface.bind(request, video: isVideo, size: size)
         if let retained {
             display(retained)
             return
@@ -206,7 +212,7 @@ final class Tile: NSCollectionViewItem {
     private func endRequest() {
         guard let request = current else { return }
         current = nil
-        surface.bind(nil, video: false)
+        surface.bind(nil, video: false, size: size)
         thumbnails.cancel(request)
         if let thumbnail { thumbnails.discardGIFPoster(request.url, matching: thumbnail) }
         cropTask?.cancel()

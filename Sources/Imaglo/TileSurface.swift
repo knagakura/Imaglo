@@ -47,12 +47,13 @@ final class TileSurface: NSView {
         updateFavorite(false)
     }
 
-    func bind(_ request: ImageRequest?, video: Bool) {
+    func bind(_ request: ImageRequest?, video: Bool, size: TileSize) {
         for button in buttons {
-            button.request = request
-            button.isHidden = request == nil
+            button.request = size == .tiny && button !== copyButton ? nil : request
+            button.isHidden = button.request == nil
         }
         copyButton.configure("doc.on.doc", video ? "ファイルをコピー" : "画像をコピー")
+        needsLayout = true
     }
 
     func updateFavorite(_ favorite: Bool) {
@@ -63,10 +64,13 @@ final class TileSurface: NSView {
 
     override func layout() {
         super.layout()
+        let visible = buttons.filter { !$0.isHidden }
+        guard !visible.isEmpty else { return }
         let margin: CGFloat = bounds.width < 110 || bounds.height < 54 ? 4 : 6
-        let side = max(0, min(margin == 4 ? 22 : 26, floor((bounds.width - 4 * margin) / 3),
+        let available = (bounds.width - margin) / CGFloat(visible.count) - margin
+        let side = max(0, min(margin == 4 ? 22 : 26, floor(available),
                               bounds.height - 2 * margin))
-        for (index, button) in buttons.reversed().enumerated() {
+        for (index, button) in visible.reversed().enumerated() {
             button.frame = CGRect(x: bounds.maxX - CGFloat(index + 1) * (side + margin),
                                   y: bounds.maxY - margin - side, width: side, height: side)
             button.layer?.cornerRadius = side / 2

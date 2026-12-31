@@ -280,6 +280,7 @@ struct CollectionGrid: NSViewRepresentable {
 
         private func bind(_ tile: Tile, at index: Int, in grid: NSCollectionView, thumbnail: CGImage?) {
             let url = model.files[index]
+            tile.size = model.size
             tile.show(url, square: model.square, thumbnail: thumbnail, animate: model.allowsPlayback,
                       snapshotID: model.snapshot?.id, measured: measurement(for: tile, in: grid, slot: index))
             tile.setFlags(model.actions.marks.flags[url] ?? [])

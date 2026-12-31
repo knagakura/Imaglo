@@ -10,6 +10,9 @@ extension CollectionGrid {
     }
 
     func updateLayout(from previous: CollectionGrid, in grid: NSCollectionView) {
+        if previous.size != size {
+            for case let tile as Tile in grid.visibleItems() { tile.size = size }
+        }
         if previous.square != square {
             if horizontal {
                 grid.collectionViewLayout?.invalidateLayout()
