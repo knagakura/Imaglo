@@ -77,9 +77,7 @@ final class GallerySession {
     }
     var orderScope: String { section.orderScope(folder: source?.folderURL) }
     var availableViews: [FolderView] {
-        if section.hasSourcePicker, source == .combined || library.isDownloads(source?.folderURL) {
-            return [.all, .folders]
-        }
+        if section.hasSourcePicker, source != nil { return [.all, .folders] }
         guard section == .folder, let folder else { return [] }
         if library.isDownloads(folder) { return [.all, .day, .folders] }
         return library.supportsChats(in: folder) ? [.all, .day, .chat] : [.all, .day]
@@ -182,15 +180,18 @@ final class GallerySession {
 
     func selectMediaSource(_ next: MediaSource) {
         guard showsSourcePicker, source != next else { return }
-        mediaSources[section] = next
-        changeLocation(to: section)
+        changeLocation(to: section, mediaSource: next)
     }
 
-    private func changeLocation(to destination: GallerySection) {
+    private func changeLocation(to destination: GallerySection, mediaSource: MediaSource? = nil) {
+        let carryFolders = destination.hasSourcePicker && folderView == .folders
         pull.cancel()
         if shuffle != nil { mode = .browsing }
         matches = nil
         section = destination
+        if let mediaSource { mediaSources[section] = mediaSource }
+        // Preserve a deliberate choice for this tab and source on subsequent visits.
+        if carryFolders, folderViews[orderScope] == nil { folderViews[orderScope] = .folders }
         gridPosition = ScrollOffset()
         rowPositions = [:]
         dayViewport = RowViewport()

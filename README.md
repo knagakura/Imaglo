@@ -92,7 +92,7 @@ To keep the app in Applications, run `open -R .build/Imaglo.app` to reveal it in
 
 Square thumbnails use on-device face detection to keep everyone in frame when possible. If the group doesn’t fit, the crop favors the largest face. If no face is detected, the crop stays centered. Imaglo never identifies people or changes the original.
 
-**Open any folder** and its name becomes the first tab. **GIF** and **Videos** (`動画`) show only files directly inside that folder. Use <kbd>⌘O</kbd> or the recent folders menu to change folders.
+**Open any folder** and its name becomes the first tab. In **GIF** and **Videos** (`動画`), choose **All** for files directly inside that folder or **By Folder** to include subfolders. Use <kbd>⌘O</kbd> or the recent folders menu to change folders.
 
 Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gives each local calendar day a horizontal row, newest first. Imaglo uses the file's creation date, falling back to its modification date. Each folder remembers its view while the window is open. Downloads starts in By Date and remembers your choice between launches.
 
@@ -108,7 +108,7 @@ All row views use the same thumbnail sizes as All. At the same window width and 
 
 When browsing **Downloads** or **Generated Images**, the GIF and Videos tabs combine both locations by default. Use the source menu in the toolbar to narrow the view to either location or choose another folder. Each tab remembers its choice for the life of the window. Opening an ordinary folder temporarily overrides both choices. Each source has its own manual order. Stars, upload marks, and visibility follow the file across tabs.
 
-The GIF and Videos tabs also offer **By Folder** when their source includes Downloads. They keep their format filter and each has its own row order. Choose Downloads as the source to exclude Generated Images. GIFs also appear in the image gallery. They animate in visible tiles and in the full preview.
+**By Folder** works with every source in the GIF and Videos tabs. When you switch from By Folder to a media tab or source, it keeps that view unless you already chose a view there. Each tab filters by format and keeps its own row order. GIFs also animate in the image gallery and the full preview.
 
 Use the left and right arrows in the preview to follow the current order, including searches and shuffles. In row views, navigation stops at the ends of the current row. Close the preview to see the last item you viewed without losing your original selection.
 
@@ -118,7 +118,7 @@ Click a video to loop it silently in place. Click it again to pause, or click an
 <summary>Which files appear?</summary>
 
 - Ordinary folders and Downloads outside By Folder show only matching files directly inside them.
-- Generated Images also reads one level of chat folders. In By Chat, images at the root get their own row and rows are sorted by their newest image.
+- Outside By Folder, Generated Images also reads one level of chat folders. In By Chat, images at the root get their own row and rows are sorted by their newest image.
 - Hidden entries, empty chat folders, packages, and symbolic links to folders are skipped.
 - Switching between All, By Date, and By Chat preserves separate scroll positions. Opening a different folder resets them.
 

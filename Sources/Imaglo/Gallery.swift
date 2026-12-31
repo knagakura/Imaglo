@@ -224,6 +224,7 @@ struct GalleryBrowser: View {
 
     @ViewBuilder private func rowList(in folder: URL, mode: FolderView, viewport: RowViewport) -> some View {
         @Bindable var position = viewport
+        let source = session.source
         let visibleRows = session.visibleRows(for: mode)
         if visibleRows.isEmpty {
             ContentUnavailableView(session.section.emptyMessage(filtered: session.matches != nil), systemImage: "photo")
@@ -236,7 +237,7 @@ struct GalleryBrowser: View {
                                     matches: session.matches, filtering: !session.searchText.isEmpty,
                                     scope: row.id.orderScope(in: folder, library: session.library),
                                     files: row.images, size: size, square: square,
-                                    row: (row.id, row.id.root(in: session.library, fallback: folder)),
+                                    row: (row.id, row.id.root(in: session.library, source: source, fallback: folder)),
                                     position: session.rowPositions[row.id] ?? ScrollOffset(),
                                     preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                                     snapshot: session.load.displayed)
@@ -318,8 +319,9 @@ struct GalleryRowHeader: View {
 }
 
 extension GalleryRowID {
-    func root(in library: Library, fallback: URL) -> URL {
+    func root(in library: Library, source: MediaSource?, fallback: URL) -> URL {
         guard case .folder(let url, _, _) = self else { return fallback }
+        if let selected = source?.folderURL { return selected }
         let generated = library.generatedRoot
         return url.path == generated.path || url.path.hasPrefix(generated.path + "/")
             ? generated : library.downloadsRoot

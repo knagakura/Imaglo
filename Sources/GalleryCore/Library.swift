@@ -80,7 +80,7 @@ public actor Library {
                          maxFolderDepth: Int? = nil, includeDeeperFolders: Bool = true) throws
         -> (files: [URL], rows: GalleryRows, modified: [URL: Date]) {
         var entries = [Entry]()
-        let groupFolders = byFolder && (source == .combined || isDownloads(source.folderURL))
+        let groupFolders = byFolder && (media != .images || source == .combined || isDownloads(source.folderURL))
         let rowDepth = groupFolders ? max(0, maxFolderDepth ?? Int.max) : Int.max
         let scanDepth = includeDeeperFolders ? Int.max : rowDepth
         let foldDepth = includeDeeperFolders ? rowDepth : Int.max
@@ -89,15 +89,16 @@ public actor Library {
         for root in roots {
             try Task.checkCancellation()
             if source == .combined && !scanned.insert(root.resolvingSymlinksInPath()).inserted { continue }
+            let recursive = groupFolders && (media != .images || isDownloads(root))
             do {
-                entries += try files(in: root, media: media, recursive: groupFolders && isDownloads(root),
+                entries += try files(in: root, media: media, recursive: recursive,
                                      maxDepth: scanDepth, foldDepth: foldDepth)
             } catch let error as CocoaError where source == .combined &&
                 (error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile) {
                 // Generated Images may not exist on this Mac.
                 continue
             }
-            if supportsChats(in: root), scanDepth > 0 {
+            if !recursive, supportsChats(in: root), scanDepth > 0 {
                 for child in try chatFolders(in: root) {
                     entries += try files(in: child, media: media, groupedUnder: foldDepth == 0 ? root : nil)
                 }
