@@ -202,15 +202,14 @@ struct GalleryBrowser: View {
                 searching = true
             }.keyboardShortcut("f").disabled(session.shuffle != nil || (session.section == .folder && session.folder == nil))
             Menu("並び順", systemImage: "arrow.up.arrow.down") {
-                Picker("並び順", selection: $book.sort) {
-                    ForEach(GallerySort.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }.pickerStyle(.inline)
+                SortOptions(session: session, book: book)
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: session.draw)
                     .disabled(showsRows || session.searchPresented || !session.canShuffle)
-            }.help("並び順: " + book.sort.rawValue).disabled(session.shuffle != nil || session.load.initial)
+            }.help(activeView == .folders
+                ? "フォルダ: \(session.folderSort.rawValue) / フォルダ内: \(book.sort.rawValue)"
+                : "並び順: " + book.sort.rawValue)
+            .disabled(session.shuffle != nil || session.load.initial)
             Button("再読み込み", systemImage: "arrow.clockwise", action: session.refresh)
                 .keyboardShortcut("r").disabled(session.load.loading || (session.section == .folder && session.folder == nil))
         }

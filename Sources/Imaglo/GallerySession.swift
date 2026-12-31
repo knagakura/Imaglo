@@ -9,6 +9,34 @@ enum FolderView: String {
     case folders = "フォルダ別"
 }
 
+enum FolderSort: String, CaseIterable {
+    case newest = "新着順"
+    case name = "フォルダ名順"
+    case count = "件数が多い順"
+
+    func ordered(_ rows: [GalleryRow], marks: MarkSnapshot, matches: Set<URL>?) -> [GalleryRow] {
+        let filtered = marks.hasHidden || matches != nil
+        if self == .newest && !filtered { return rows }
+        var entries: [(row: GalleryRow, count: Int, name: String, path: String)] = []
+        for row in rows {
+            guard case .folder(let folder, _, _) = row.id else { continue }
+            let count = filtered ? row.images.lazy.filter {
+                marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false
+            }.count : row.images.count
+            guard count > 0 else { continue }
+            entries.append((row, count, folder.lastPathComponent, folder.path))
+        }
+        if self != .newest {
+            entries.sort {
+                if self == .count && $0.count != $1.count { return $0.count > $1.count }
+                let name = $0.name.localizedStandardCompare($1.name)
+                return name == .orderedSame ? $0.path < $1.path : name == .orderedAscending
+            }
+        }
+        return entries.map(\.row)
+    }
+}
+
 @MainActor @Observable
 final class RowViewport {
     var topRow: GalleryRowID?
@@ -31,7 +59,11 @@ final class GallerySession {
     private(set) var section: GallerySection = .folder
     private(set) var folder: URL?
     private var mediaSources: [GallerySection: MediaSource] = [:]
-    private(set) var load = GalleryLoad()
+    private(set) var load = GalleryLoad() {
+        didSet {
+            if oldValue.displayed?.id != load.displayed?.id { folderCache = nil }
+        }
+    }
     private var mode: Mode = .browsing
     private(set) var matches: Set<URL>?
 
@@ -42,6 +74,14 @@ final class GallerySession {
     private(set) var chatViewport = RowViewport()
     private(set) var folderViewport = RowViewport()
     private var folderViews: [String: FolderView] = [:]
+    @ObservationIgnored private var folderCache: (sort: FolderSort, revision: Int, matches: Set<URL>?, rows: [GalleryRow])?
+    var folderSort: FolderSort {
+        didSet {
+            guard folderSort != oldValue else { return }
+            defaults?.set(folderSort.rawValue, forKey: "folderSort")
+            folderViewport.topRow = visibleRows(for: .folders).first?.id
+        }
+    }
     static let folderDepths = 0...10
     private(set) var folderDepth: Int?
     private(set) var includeDeeperFolders: Bool
@@ -54,12 +94,13 @@ final class GallerySession {
         self.catalog = catalog
         self.recent = recent
         self.defaults = defaults
+        folderSort = defaults?.string(forKey: "folderSort").flatMap(FolderSort.init(rawValue:)) ?? .newest
         includeDeeperFolders = defaults?.object(forKey: "includeDeeperFolders") as? Bool ?? true
         if let depth = defaults?.object(forKey: "folderDepth") as? Int, Self.folderDepths.contains(depth) {
             folderDepth = depth
         }
         let saved = defaults?.string(forKey: "downloadsView").flatMap(FolderView.init(rawValue:))
-        let legacy: FolderView = defaults?.object(forKey: "downloadsByDay") as? Bool == false ? .all : .day
+        let legacy = (defaults?.object(forKey: "downloadsByDay") as? Bool).map { $0 ? FolderView.day : .all }
         folderViews[GallerySection.folder.orderScope(folder: library.downloadsRoot)] =
             saved == .chat ? legacy : (saved ?? legacy)
     }
@@ -84,7 +125,7 @@ final class GallerySession {
 
     var folderView: FolderView {
         get {
-            folderViews[orderScope] ?? .all
+            folderViews[orderScope] ?? (section == .folder && library.isDownloads(folder) ? .day : .all)
         }
         set {
             guard availableViews.contains(newValue), newValue != folderView else { return }
@@ -145,15 +186,21 @@ final class GallerySession {
 
     func visibleRows(for view: FolderView) -> [GalleryRow] {
         guard let groups = load.displayed?.rows else { return [] }
+        let marks = catalog.marks
+        let filter = matches
         let rows: [GalleryRow]
         switch view {
         case .all: return []
         case .day: rows = groups.days
         case .chat: rows = groups.chats
-        case .folders: rows = groups.folders
+        case .folders:
+            let sort = folderSort
+            if let cache = folderCache, cache.sort == sort, cache.revision == marks.revision,
+               cache.matches == filter { return cache.rows }
+            let ordered = sort.ordered(groups.folders, marks: marks, matches: filter)
+            folderCache = (sort, marks.revision, filter, ordered)
+            return ordered
         }
-        let marks = catalog.marks
-        let filter = matches
         if !marks.hasHidden && filter == nil { return rows }
         return rows.filter { row in
             row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
@@ -227,9 +274,19 @@ final class GallerySession {
                 load.finish(request)
                 return
             }
-            let result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders,
+            var result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders,
                                                     maxFolderDepth: folderDepth, includeDeeperFolders: includeDeeperFolders)
             guard accepts(request) else { return }
+            // Resolve the first view before publishing an empty grid. A manual view wins even mid-scan.
+            if load.initial, section == .folder, folderViews[orderScope] == nil, result.files.isEmpty {
+                let grouped = try await library.snapshot(from: source, media: media, byFolder: true,
+                                                         maxFolderDepth: folderDepth, includeDeeperFolders: includeDeeperFolders)
+                guard accepts(request) else { return }
+                if folderViews[orderScope] == nil, !grouped.files.isEmpty {
+                    folderViews[orderScope] = .folders
+                    result = grouped
+                }
+            }
             if load.initial, section == .folder, let folder { recent.record(folder) }
             let rows = result.rows.days + result.rows.chats + result.rows.folders
             rowPositions = Dictionary(uniqueKeysWithValues: rows.map {

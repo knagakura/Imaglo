@@ -1,6 +1,34 @@
 import SwiftUI
 import GalleryCore
 
+struct SortOptions: View {
+    @Bindable var session: GallerySession
+    @Bindable var book: OrderBook
+
+    private var itemOrder: some View {
+        Picker("並び順", selection: $book.sort) {
+            ForEach(GallerySort.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }.pickerStyle(.inline)
+    }
+
+    var body: some View {
+        if session.folderView == .folders {
+            Section("フォルダの並び順") {
+                Picker("フォルダの並び順", selection: $session.folderSort) {
+                    ForEach(FolderSort.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.inline).labelsHidden()
+            }
+            Section("フォルダ内の並び順") { itemOrder.labelsHidden() }
+        } else {
+            itemOrder
+        }
+    }
+}
+
 struct ViewControls: View {
     @Binding var size: TileSize
     @Binding var square: Bool

@@ -223,6 +223,24 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
             all.performActionForItem(at: index)
             let folded = try await waitForGrids(3)
             #expect(folded.map { $0.files.count }.sorted() == [1, 2, 3])
+            func checkRowOrder(_ sort: FolderSort, _ expected: [Int]) async throws {
+                session.folderSort = sort
+                var counts: [Int] = []
+                let deadline = ContinuousClock.now + .seconds(3)
+                while ContinuousClock.now < deadline {
+                    host.layoutSubtreeIfNeeded()
+                    let frames = grids(host).compactMap { model -> (CGFloat, Int)? in
+                        guard let grid = model.position.grid else { return nil }
+                        return (grid.convert(grid.bounds, to: nil).midY, model.files.count)
+                    }
+                    counts = frames.sorted { $0.0 > $1.0 }.map(\.1)
+                    if counts == expected { return }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                #expect(counts == expected)
+            }
+            try await checkRowOrder(.name, [2, 1, 3])
+            try await checkRowOrder(.count, [3, 2, 1])
             func toggleMode(whileChecked checked: Bool) throws {
                 let options = menu()
                 let item = try #require(options.item(withTitle: title))
@@ -248,4 +266,12 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
     #expect(combined.first?.files.map(\.lastPathComponent) == ["2.png", "1.png", "0.png"])
     if kind == .downloads { #expect(defaults.string(forKey: "downloadsView") == "一覧") }
     else { #expect(defaults.object(forKey: "downloadsView") == nil) }
+    if kind == .ordinary {
+        session.openFolder(folder.appendingPathComponent("A", isDirectory: true))
+        let automatic = try await waitForGrids(2)
+        #expect(automatic.count == 2 && automatic.allSatisfy { $0.horizontal })
+        #expect(Set(automatic.flatMap(\.files).map(\.lastPathComponent)) == ["a.png", "c.png"])
+        #expect(picker(host)?.selectedSegment == 2)
+        #expect(!window.isVisible)
+    }
 }

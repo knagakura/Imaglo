@@ -58,7 +58,7 @@ struct RowPrefetch: ViewModifier {
 
     private struct Plan: Equatable {
         let snapshotID: UUID?
-        let rows: [Int]
+        let rows: [GalleryRowID]
         let columns: Int
         let sort: GallerySort
         let revision: Int
@@ -67,7 +67,8 @@ struct RowPrefetch: ViewModifier {
 
     func body(content: Content) -> some View {
         let columns = Int(ceil(window.width / CGFloat(size.rawValue))) + 1
-        let plan = Plan(snapshotID: snapshotID, rows: window.ahead(count: rows.count, backwards: backwards),
+        let upcoming = window.ahead(count: rows.count, backwards: backwards).map { rows[$0] }
+        let plan = Plan(snapshotID: snapshotID, rows: upcoming.map(\.id),
                         columns: columns, sort: book.sort, revision: marks.revision, matches: matches)
         content.onPreferenceChange(Window.self) { next in
             if next.visible.lowerBound != window.visible.lowerBound {
@@ -79,8 +80,7 @@ struct RowPrefetch: ViewModifier {
             guard !Task.isCancelled else { return }
             guard let id = plan.snapshotID, !plan.rows.isEmpty else { prefetch.cancel(); return }
             var targets = [URL]()
-            for index in plan.rows {
-                let row = rows[index]
+            for row in upcoming {
                 let scope = row.id.orderScope(in: folder, library: library)
                 let ordered = await book.orderedForPrefetch(row.images, scope: scope, sort: plan.sort)
                 guard !Task.isCancelled else { return }

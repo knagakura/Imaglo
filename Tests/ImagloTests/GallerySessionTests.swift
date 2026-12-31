@@ -193,9 +193,10 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         try Data().write(to: nested.appendingPathComponent("one.jpg"))
 
         session.openFolder(root)
-        await session.loadContent(for: session.load.request)
-        #expect(session.files.isEmpty && session.folderView == .all)
-        session.folderView = .folders
+        let initial = session.load.request
+        await session.loadContent(for: initial)
+        #expect(session.folderView == .folders && session.load.displayed?.id == initial)
+        #expect(session.files.map(\.lastPathComponent) == ["one.jpg"])
         session.selectFolderDepth(1)
         let stale = session.load.request
         session.openFolder(album)
@@ -216,6 +217,136 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         #expect(parent.images == child.images)
         session.openFolder(album)
         #expect(session.folderView == .day)
+    }
+}
+
+@Test @MainActor func automaticFolderRowsRespectDirectFilesAndExplicitViews() async throws {
+    try await withSession { original, _ in
+        let root = original.library.downloadsRoot.deletingLastPathComponent().appendingPathComponent("Collection", isDirectory: true)
+        let child = root.appendingPathComponent("Album", isDirectory: true)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        let suite = "ImagloTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        @MainActor func start() async -> GallerySession {
+            let session = GallerySession(folder: root, library: original.library, catalog: original.catalog,
+                                         recent: original.recent, defaults: defaults)
+            await session.loadContent(for: session.load.request)
+            return session
+        }
+        let empty = await start()
+        #expect(empty.folderView == .all && empty.files.isEmpty)
+        try Data().write(to: child.appendingPathComponent("nested.jpg"))
+        let session = await start()
+        #expect(session.folderView == .folders && session.visibleRows(for: .folders).count == 1)
+        #expect(defaults.object(forKey: "downloadsView") == nil)
+        session.folderView = .all
+        await session.loadContent(for: session.load.request)
+        #expect(session.folderView == .all && session.files.isEmpty)
+        session.openFolder(child)
+        session.openFolder(root)
+        await session.loadContent(for: session.load.request)
+        #expect(session.folderView == .all && session.files.isEmpty)
+
+        defaults.set(0, forKey: "folderDepth")
+        defaults.set(false, forKey: "includeDeeperFolders")
+        let limited = await start()
+        #expect(limited.files.isEmpty && !limited.includeDeeperFolders)
+        defaults.set(true, forKey: "includeDeeperFolders")
+        try Data().write(to: root.appendingPathComponent("direct.png"))
+        let direct = await start()
+        #expect(direct.folderView == .all && direct.files.map(\.lastPathComponent) == ["direct.png"])
+    }
+}
+
+@Test @MainActor func folderSortMenuOrdersVisibleRowsWithoutReorderingFiles() async throws {
+    _ = NSApplication.shared
+    try await withSession { original, store in
+        let library = original.library
+        let root = library.downloadsRoot.deletingLastPathComponent().appendingPathComponent("Albums", isDirectory: true)
+        let suite = "ImagloTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fm = FileManager.default
+        for (index, count) in [(10, 3), (2, 1), (3, 2)] {
+            let folder = root.appendingPathComponent("Album\(index)", isDirectory: true)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for n in 0..<count {
+                let file = folder.appendingPathComponent(n == 0 ? "keep.gif" : "\(n).gif")
+                try Data().write(to: file)
+                let stamp = 1_700_000_000 + (index == 10 ? 0 : index)
+                try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(stamp))], ofItemAtPath: file.path)
+            }
+        }
+        @MainActor func start() -> GallerySession {
+            GallerySession(folder: root, library: library, catalog: original.catalog,
+                           recent: original.recent, defaults: defaults)
+        }
+        let session = start()
+        let book = OrderBook(store: OrderStore(directory: root))
+        @MainActor func names() -> [String] {
+            session.visibleRows(for: .folders).compactMap {
+                guard case .folder(let url, _, _) = $0.id else { return nil }
+                return url.lastPathComponent
+            }
+        }
+        @MainActor func choose(_ sort: FolderSort) throws {
+            if #available(macOS 14.4, *) {
+                let menu = NSHostingMenu(rootView: SortOptions(session: session, book: book))
+                menu.update()
+                let index = menu.indexOfItem(withTitle: sort.rawValue)
+                try #require(index >= 0)
+                menu.performActionForItem(at: index)
+            } else {
+                session.folderSort = sort
+            }
+            #expect(session.folderSort == sort)
+        }
+        await session.loadContent(for: session.load.request)
+        let snapshot = session.load.displayed?.id
+        let newest = ["Album3", "Album2", "Album10"]
+        let byName = ["Album2", "Album3", "Album10"]
+        let byCount = ["Album10", "Album3", "Album2"]
+        #expect(names() == newest)
+        let before = session.visibleRows(for: .folders)
+        book.sort = .name
+        try choose(.name)
+        #expect(names() == byName)
+        try choose(.count)
+        #expect(names() == byCount && start().folderSort == .count)
+        #expect(session.load.displayed?.id == snapshot && book.sort == .name)
+        for row in session.visibleRows(for: .folders) {
+            #expect(row.images == before.first { $0.id == row.id }?.images)
+        }
+        session.beginSearch()
+        session.searchText = "keep"
+        await session.search(session.query)
+        #expect(names() == byName)
+        session.closeSearch()
+        #expect(names() == byCount)
+        let largest = try #require(before.first { $0.images.count == 3 })
+        _ = try await store.toggle(.hidden, for: largest.images.filter { $0.lastPathComponent != "keep.gif" })
+        try await session.catalog.refresh()
+        #expect(names() == ["Album3", "Album2", "Album10"])
+        try choose(.newest)
+        #expect(names() == newest)
+        try choose(.count)
+        for name in ["new1.gif", "new2.gif"] {
+            try Data().write(to: root.appendingPathComponent("Album2/\(name)"))
+        }
+        session.refresh()
+        await session.loadContent(for: session.load.request)
+        #expect(names() == byName)
+        session.selectAlbum(.gifs)
+        await session.loadContent(for: session.load.request)
+        #expect(names() == byName)
+        session.openFolder(root)
+        session.folderView = .all
+        if #available(macOS 14.4, *) {
+            let menu = NSHostingMenu(rootView: SortOptions(session: session, book: book))
+            menu.update()
+            #expect(menu.item(withTitle: "名前順") != nil && menu.item(withTitle: "フォルダ名順") == nil)
+        }
     }
 }
 

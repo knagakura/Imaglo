@@ -57,7 +57,7 @@ Already downloaded the ZIP? Extract it and open Terminal in the folder containin
 swift run Imaglo
 ```
 
-The first run builds the app before opening a window. Drop a folder from Finder onto the start screen, click **フォルダを開く…**, or press <kbd>⌘O</kbd>. Choose a folder with images directly inside it.
+The first run builds the app before opening a window. Drop a folder from Finder onto the start screen, click **フォルダを開く…**, or press <kbd>⌘O</kbd>. If the default view is empty and **By Folder** finds media within your depth limit, Imaglo opens that view directly. A view you explicitly chose takes precedence.
 
 On your next visit, click a folder under **最近開いたフォルダ** to reopen it. The start screen lists the last ten folders you opened, newest first, without loading their images. While browsing, use the clock menu in the toolbar. Click **×** to forget one folder or **履歴を消去** to clear the list. Neither action changes your files, saved order, or marks.
 
@@ -130,6 +130,8 @@ Right-click an image or a selection to add a star, mark it as uploaded, or hide 
 
 Use the **sort menu** to switch between manual order, newest first, and natural filename order. Looking at another sort leaves your manual arrangement intact. Dragging in that view makes the new sequence your manual order. Undo restores the previous order and sort.
 
+In **By Folder**, the same menu has separate sections for folders and their contents. Sort rows by newest item (default), folder name, or visible item count (largest first). Counts reflect search and hidden items. Ties use natural folder name order, so Album 2 comes before Album 10. Imaglo remembers the folder sort across launches.
+
 **Shuffle** (`シャッフル`) draws a temporary sequence. Draw again, go back to your previous view, or right-click a discovery and choose **元の一覧で表示** to select it in the original gallery. Search and shuffle results support dragging files out, but not reordering them.
 
 ## Controls
@@ -200,7 +202,7 @@ Imaglo tries original pixels first, then display-sized frames. Resident loops sh
 | Original images and videos | In their existing folders. Reordering never writes to them. |
 | Manual order | One `.plist` per reordered folder view, day, chat row, or album. Each contains an ordered list of full file paths. |
 | Favorites, upload marks, visibility | `Marks.plist` alongside the Orders directory. It stores local paths and macOS file bookmarks, not image data. |
-| Startup folder, recent folder paths, Downloads view, folder depth, thumbnail size, square mode | Local macOS preferences. |
+| Startup folder, recent folder paths, Downloads view, folder depth and sort, thumbnail size, square mode | Local macOS preferences. |
 | Scroll positions, loaded thumbnails, face crops | In memory. Imaglo maintains no on-disk thumbnail cache of its own. |
 | Undo history, searches and shuffles | In memory, scoped to the current window. |
 
