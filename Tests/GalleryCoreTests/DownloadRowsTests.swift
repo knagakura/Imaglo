@@ -2,7 +2,7 @@ import Foundation
 import GalleryCore
 import Testing
 
-@Test func folderDepthStopsAtTheRequestedBoundaryForEveryFormat() async throws {
+@Test func folderDepthGroupsOrStopsAtTheRequestedBoundaryForEveryFormat() async throws {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     defer { try? fm.removeItem(at: root) }
@@ -18,19 +18,44 @@ import Testing
     }
     for media in [FolderMedia.images, .gifs, .videos] {
         for depth: Int? in [0, 1, 2, 10, nil] {
-            let result = try await library.snapshot(from: .folder(library.downloadsRoot), media: media,
-                                                    byFolder: true, maxFolderDepth: depth)
+            let source = MediaSource.folder(library.downloadsRoot)
+            let result = try await library.snapshot(from: source, media: media, byFolder: true,
+                                                    maxFolderDepth: depth, includeDeeperFolders: false)
             let last = depth ?? 11
             #expect(result.rows.folders.count == last + 1)
             #expect(result.files.count == (last + 1) * (media == .images ? 3 : 1))
             #expect(Set(result.files.map { $0.deletingPathExtension().lastPathComponent }) == Set((0...last).map(String.init)))
+            let folded = try await library.snapshot(from: source, media: media, byFolder: true, maxFolderDepth: depth)
+            #expect(folded.rows.folders.count == last + 1)
+            #expect(folded.files.count == 12 * (media == .images ? 3 : 1))
+            #expect(folded.rows.folders.flatMap(\.images).count == folded.files.count)
+            #expect(Set(folded.rows.folders.flatMap(\.images)) == Set(folded.files))
+            for row in folded.rows.folders {
+                guard case .folder(let directory, let format, let grouped) = row.id else {
+                    Issue.record("Expected a folder row")
+                    continue
+                }
+                let level = directory.pathComponents.count - library.downloadsRoot.pathComponents.count
+                #expect(format == media && level <= last)
+                #expect(grouped == (depth == level))
+                let deepest = grouped ? 11 : level
+                #expect(Set(row.images.map { $0.deletingPathExtension().lastPathComponent }) ==
+                        Set((level...deepest).map(String.init)))
+            }
         }
     }
     let chat = library.generatedRoot.appendingPathComponent("chat", isDirectory: true)
     try fm.createDirectory(at: chat, withIntermediateDirectories: true)
     try Data().write(to: chat.appendingPathComponent("chat.mov"))
-    let direct = try await library.snapshot(from: .combined, media: .videos, byFolder: true, maxFolderDepth: 0)
+    let direct = try await library.snapshot(from: .combined, media: .videos, byFolder: true,
+                                            maxFolderDepth: 0, includeDeeperFolders: false)
     #expect(direct.files.map(\.lastPathComponent) == ["0.mov"])
+    let grouped = try await library.snapshot(from: .combined, media: .videos, byFolder: true, maxFolderDepth: 0)
+    #expect(grouped.rows.folders.count == 2 && grouped.files.count == 13)
+    let chatRow = try #require(grouped.rows.folders.first {
+        $0.id == .folder(library.generatedRoot.standardizedFileURL, media: .videos, includesDescendants: true)
+    })
+    #expect(chatRow.images.map(\.lastPathComponent) == ["chat.mov"])
     let normal = try await library.snapshot(from: .combined, media: .videos, maxFolderDepth: 0)
     #expect(Set(normal.files.map(\.lastPathComponent)) == ["chat.mov", "0.mov"])
 }
@@ -64,6 +89,15 @@ import Testing
     #expect(Set(mixed.rows.folders.map(\.id)).count == 3)
     #expect(mixed.rows.days.isEmpty && mixed.rows.chats.isEmpty)
     #expect(mixed.modified.count == 6)
+    let grouped = try await library.snapshot(from: .folder(downloads), media: .images, byFolder: true,
+                                             maxFolderDepth: 1)
+    #expect(grouped.files == mixed.files && grouped.modified == mixed.modified)
+    #expect(grouped.rows.folders.map(\.images) == mixed.rows.folders.map(\.images))
+    #expect(grouped.rows.folders.map(\.id) == [
+        .folder(downloads.appendingPathComponent("A", isDirectory: true), media: .images, includesDescendants: true),
+        .folder(downloads.appendingPathComponent("B", isDirectory: true), media: .images, includesDescendants: true),
+        .folder(downloads, media: .images)
+    ])
     let flat = try await library.snapshot(in: downloads)
     #expect(flat.rows.folders.isEmpty && flat.files.map(\.lastPathComponent) == ["top.png"])
     let gifs = try await library.snapshot(from: .folder(downloads), media: .gifs, byFolder: true)

@@ -58,20 +58,13 @@ struct GalleryLocations: View {
         }.labelsHidden()
     }
 
-    private var depthPicker: some View {
-        Picker("階層", selection: Binding(get: { session.folderDepth }, set: session.selectFolderDepth)) {
-            Text("全階層").tag(nil as Int?)
-            ForEach(GallerySession.folderDepths, id: \.self) { depth in
-                Text(depth == 0 ? "直下のみ" : "\(depth)階層まで").tag(Optional(depth))
-            }
-        }
-    }
-
     @ViewBuilder private var rowControls: some View {
         if !session.availableViews.isEmpty {
             rowPicker.pickerStyle(.segmented)
             if rowMode == .folders {
-                depthPicker.pickerStyle(.menu).labelsHidden().help("読み込むフォルダの深さ")
+                let options = FolderDepthOptions(session: session)
+                Menu(options.title) { options }
+                    .help("フォルダを行に分ける深さ")
             }
         }
     }
@@ -108,12 +101,38 @@ struct GalleryLocations: View {
                         rowPicker.pickerStyle(.inline)
                         if rowMode == .folders {
                             Divider()
-                            depthPicker.pickerStyle(.menu)
+                            Menu("階層") { FolderDepthOptions(session: session) }
                         }
                     }.labelStyle(.iconOnly).fixedSize().help("表示: " + rowMode.rawValue)
                 }
             }.controlSize(.small)
         }
+    }
+}
+
+struct FolderDepthOptions: View {
+    let session: GallerySession
+    var title: String { depthTitle(session.folderDepth) }
+
+    private func depthTitle(_ depth: Int?) -> String {
+        guard let depth else { return "全階層" }
+        if depth == 0 { return session.includeDeeperFolders ? "ルートごと" : "直下のみ" }
+        return "\(depth)階層まで"
+    }
+
+    var body: some View {
+        Picker("階層", selection: Binding(get: { session.folderDepth }, set: session.selectFolderDepth)) {
+            Text(depthTitle(nil)).tag(nil as Int?)
+            ForEach(GallerySession.folderDepths, id: \.self) { depth in
+                Text(depthTitle(depth)).tag(Optional(depth))
+            }
+        }.pickerStyle(.inline).labelsHidden()
+        Divider()
+        Toggle("下位フォルダも含める", isOn: Binding(
+            get: { session.includeDeeperFolders }, set: session.setIncludeDeeperFolders
+        ))
+        .disabled(session.folderDepth == nil)
+        .help("指定した階層より下のファイルも同じ行にまとめる")
     }
 }
 

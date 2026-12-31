@@ -98,9 +98,11 @@ Every folder offers **All** (`一覧`) and **By Date** (`日付別`). By Date gi
 
 **Downloads** and **Generated Images** (`生成画像`) appear together only when you open one of those two folders. Only Generated Images (`~/.codex/generated_images`) adds **By Chat** (`チャット別`), with one horizontal row per conversation. Click a linked thread ID to open that conversation in Codex. Images at the root and folders without a UUID have plain headings. By Date brings images from the same day together across conversations.
 
-In **Downloads**, choose **By Folder** (`フォルダ別`) to browse images, GIFs, and videos together. Only this view scans nested folders. Each nonempty directory gets a row labeled by its relative path, with a separate row for files directly in Downloads. The folder with the newest item comes first.
+In **Downloads**, choose **By Folder** (`フォルダ別`) to browse images, GIFs, and videos together. Only this view scans nested folders. **All levels** (`全階層`) is the initial view: each nonempty directory gets a row labeled by its relative path, with a separate row for files directly in Downloads. The row with the newest item comes first.
 
-The depth menu next to **By Folder** defaults to **All levels** (`全階層`). Choose **Root only** (`直下のみ`) or a limit from 1 to 10. One level includes files at the root and in its immediate subfolders. Deeper folders are not scanned. In compact windows, use **表示 → 階層**. Downloads, GIFs, and Videos share the setting and remember it across launches.
+Use the depth menu next to **By Folder** (or **表示 → 階層** in compact windows) to choose a limit from 1 to 10. **Include deeper folders** (`下位フォルダも含める`) is on by default. At one level, `A/B/photo.jpg` appears in the row for `A`. Uncheck the option to skip deeper folders entirely. The zero-level option groups everything into one row per source (`ルートごと`) when checked, or shows only files at the root (`直下のみ`) when unchecked.
+
+Downloads, GIFs, and Videos share both settings and remember them across launches. A grouped row has its own manual order, separate from the order of files directly in that folder. Grouping never moves files.
 
 All row views use the same thumbnail sizes as All. At the same window width and size setting, switching views changes where an image appears, not how large it looks. Items line up along the top of each row, which grows to fit the tallest thumbnail. Each row keeps its own order, independent of the combined gallery. The count at the right of each heading includes items offscreen but excludes hidden items and those filtered out by search.
 

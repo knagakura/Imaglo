@@ -79,7 +79,7 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         #expect(movie.resolvingSymlinksInPath() == child.appendingPathComponent("movie.mp4").resolvingSymlinksInPath())
         let row = try #require(session.visibleRows(for: .folders).first { $0.images.contains(movie) })
         let names = session.visibleRows(for: .folders).compactMap { row -> String? in
-            guard case .folder(let url, _) = row.id else { return nil }
+            guard case .folder(let url, _, _) = row.id else { return nil }
             return GalleryRowHeader.folderName(url, in: row.id.root(in: library, fallback: downloads))
         }
         #expect(names.sorted() == ["Album", "Downloads 直下"])
@@ -132,7 +132,7 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         }
         let session = reopen()
         session.folderView = .folders
-        #expect(session.folderDepth == nil)
+        #expect(session.folderDepth == nil && session.includeDeeperFolders)
         await session.loadContent(for: session.load.request)
         #expect(session.files.count == 4)
         session.selectFolderDepth(0)
@@ -145,11 +145,36 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
         await session.loadContent(for: stale)
         #expect(session.load.loading && session.files.count == 4)
         await session.loadContent(for: latest)
-        #expect(session.files.count == 3 && reopen().folderDepth == 1)
+        #expect(session.files.count == 4 && reopen().folderDepth == 1)
+        let grouped = try #require(session.visibleRows(for: .folders).first { $0.images.count == 1 })
+        let parent = downloads.appendingPathComponent("a", isDirectory: true)
+        #expect(grouped.id == .folder(parent, media: .images, includesDescendants: true))
+        let scope = grouped.id.orderScope(in: downloads, library: session.library)
+        #expect(scope != GalleryRowID.folder(parent, media: .images).orderScope(in: downloads, library: session.library))
+        session.setIncludeDeeperFolders(false)
+        let cutoff = session.load.request
+        session.setIncludeDeeperFolders(true)
+        let regroup = session.load.request
+        session.setIncludeDeeperFolders(false)
+        #expect(!reopen().includeDeeperFolders)
+        await session.loadContent(for: cutoff)
+        await session.loadContent(for: regroup)
+        #expect(session.load.loading && session.files.count == 4)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.count == 3)
         session.selectAlbum(.gifs)
         session.folderView = .folders
         await session.loadContent(for: session.load.request)
         #expect(session.files.isEmpty)
+        session.setIncludeDeeperFolders(true)
+        await session.loadContent(for: session.load.request)
+        #expect(session.files.map(\.lastPathComponent) == ["clip.gif"] && reopen().includeDeeperFolders)
+        session.selectFolderDepth(0)
+        await session.loadContent(for: session.load.request)
+        let root = try #require(session.visibleRows(for: .folders).first)
+        #expect(root.id == .folder(downloads, media: .gifs, includesDescendants: true))
+        #expect(GalleryRowHeader.folderName(downloads, in: downloads, includesDescendants: true) ==
+                downloads.lastPathComponent)
         session.selectFolderDepth(nil)
         await session.loadContent(for: session.load.request)
         #expect(session.files.count == 1 && reopen().folderDepth == nil)

@@ -44,6 +44,7 @@ final class GallerySession {
     private var folderViews: [String: FolderView] = [:]
     static let folderDepths = 0...10
     private(set) var folderDepth: Int?
+    private(set) var includeDeeperFolders: Bool
     private let defaults: UserDefaults?
 
     init(folder: URL?, library: Library, catalog: GalleryCatalog, recent: RecentFolders,
@@ -53,6 +54,7 @@ final class GallerySession {
         self.catalog = catalog
         self.recent = recent
         self.defaults = defaults
+        includeDeeperFolders = defaults?.object(forKey: "includeDeeperFolders") as? Bool ?? true
         if let depth = defaults?.object(forKey: "folderDepth") as? Int, Self.folderDepths.contains(depth) {
             folderDepth = depth
         }
@@ -108,6 +110,17 @@ final class GallerySession {
               depth.map(Self.folderDepths.contains) ?? true else { return }
         folderDepth = depth
         defaults?.set(depth, forKey: "folderDepth")
+        refreshFolderRows()
+    }
+
+    func setIncludeDeeperFolders(_ include: Bool) {
+        guard folderView == .folders, includeDeeperFolders != include else { return }
+        includeDeeperFolders = include
+        defaults?.set(include, forKey: "includeDeeperFolders")
+        if folderDepth != nil { refreshFolderRows() }
+    }
+
+    private func refreshFolderRows() {
         pull.cancel()
         if folderViewport.atTop { folderViewport.topRow = nil }
         load.refresh(replacingPending: true)
@@ -215,7 +228,7 @@ final class GallerySession {
                 return
             }
             let result = try await library.snapshot(from: source, media: media, byFolder: folderView == .folders,
-                                                    maxFolderDepth: folderDepth)
+                                                    maxFolderDepth: folderDepth, includeDeeperFolders: includeDeeperFolders)
             guard accepts(request) else { return }
             if load.initial, section == .folder, let folder { recent.record(folder) }
             let rows = result.rows.days + result.rows.chats + result.rows.folders

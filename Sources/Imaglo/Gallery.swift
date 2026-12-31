@@ -25,7 +25,7 @@ struct Gallery: View {
     }
 }
 
-private struct GalleryBrowser: View {
+struct GalleryBrowser: View {
     @State var session: GallerySession
     @State var book: OrderBook
     @State private var transfer = ImageTransfer()
@@ -278,15 +278,16 @@ struct GalleryRowHeader: View {
     }
 
     private var unit: String {
-        guard case .folder(_, let media) = id else { return "枚" }
+        guard case .folder(_, let media, _) = id else { return "枚" }
         return media == .videos ? "本" : media == .gifs ? "枚" : "件"
     }
 
     @ViewBuilder private var title: some View {
         switch id {
-        case .folder(let url, _):
+        case .folder(let url, _, let includesDescendants):
             Label {
-                Text(verbatim: Self.folderName(url, in: folder)).truncationMode(.middle)
+                Text(verbatim: Self.folderName(url, in: folder, includesDescendants: includesDescendants))
+                    .truncationMode(.middle)
             } icon: {
                 Image(systemName: "folder").foregroundStyle(.secondary)
             }
@@ -309,15 +310,16 @@ struct GalleryRowHeader: View {
         }
     }
 
-    static func folderName(_ url: URL, in root: URL) -> String {
+    static func folderName(_ url: URL, in root: URL, includesDescendants: Bool = false) -> String {
         let relative = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: " / ")
-        return relative.isEmpty ? "\(root.lastPathComponent) 直下" : relative
+        if !relative.isEmpty { return relative }
+        return includesDescendants ? root.lastPathComponent : "\(root.lastPathComponent) 直下"
     }
 }
 
 extension GalleryRowID {
     func root(in library: Library, fallback: URL) -> URL {
-        guard case .folder(let url, _) = self else { return fallback }
+        guard case .folder(let url, _, _) = self else { return fallback }
         let generated = library.generatedRoot
         return url.path == generated.path || url.path.hasPrefix(generated.path + "/")
             ? generated : library.downloadsRoot
@@ -325,8 +327,9 @@ extension GalleryRowID {
 
     func orderScope(in folder: URL, library: Library) -> String {
         switch self {
-        case .folder(let url, let media):
-            return "downloads:folder:\(media.rawValue):" + url.path
+        case .folder(let url, let media, let includesDescendants):
+            let kind = includesDescendants ? "tree" : "folder"
+            return "downloads:\(kind):\(media.rawValue):" + url.path
         case .chat(let url): return "chat:" + url.path
         case .day(let day):
             let stamp = day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown"

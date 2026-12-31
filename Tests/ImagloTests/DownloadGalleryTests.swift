@@ -96,16 +96,15 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
                                               ofItemAtPath: file.path)
     }
     if kind == .downloads {
-        for name in ["A/Photos/a.png", "B/Photos/b.png"] {
+        for name in ["A/Photos/a.png", "A/More/c.png", "B/Photos/b.png"] {
             let url = folder.appendingPathComponent(name)
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: folder.appendingPathComponent("0.png"), to: url)
         }
     }
-    let gallery = Gallery(folder: folder, library: library,
-                          catalog: GalleryCatalog(store: MarkStore(directory: root)),
-                          book: OrderBook(store: OrderStore(directory: root)),
-                          recent: RecentFolders(defaults: defaults), defaults: defaults)
+    let session = GallerySession(folder: folder, library: library, catalog: GalleryCatalog(store: MarkStore(directory: root)),
+                                 recent: RecentFolders(defaults: defaults), defaults: defaults)
+    let gallery = GalleryBrowser(session: session, book: OrderBook(store: OrderStore(directory: root)))
     let frame = NSRect(x: 0, y: 0, width: 1280, height: 1440)
     let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
     defer { window.contentView = nil }
@@ -141,13 +140,6 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         let action = try #require(control.action)
         control.selectedSegment = index
         try #require(control.sendAction(action, to: control.target))
-    }
-    func depthPicker(_ view: NSView) -> NSPopUpButton? {
-        if let picker = view as? NSPopUpButton, picker.itemTitles.contains("全階層") { return picker }
-        for child in view.subviews {
-            if let found = depthPicker(child) { return found }
-        }
-        return nil
     }
     func checkSizes(_ models: [CollectionGrid]) async throws {
         let gap: CGFloat = 8
@@ -208,19 +200,43 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
     }
     if kind == .downloads {
         try select(2)
-        let grouped = try await waitForGrids(3)
+        let grouped = try await waitForGrids(4)
         #expect(grouped.allSatisfy { $0.horizontal })
-        #expect(grouped.map { $0.files.count }.sorted() == [1, 1, 3])
+        #expect(grouped.map { $0.files.count }.sorted() == [1, 1, 1, 3])
         try await checkSizes(grouped)
         #expect(defaults.string(forKey: "downloadsView") == "フォルダ別")
-        let depth = try #require(depthPicker(host))
-        #expect(depth.titleOfSelectedItem == "全階層")
-        let menu = try #require(depth.menu)
-        let index = try #require(depth.itemTitles.firstIndex(of: "1階層まで"))
-        menu.performActionForItem(at: index)
-        let shallow = try await waitForGrids(1)
-        #expect(shallow.first?.horizontal == true && shallow.first?.files.count == 3)
-        #expect(defaults.integer(forKey: "folderDepth") == 1)
+        if #available(macOS 14.4, *) {
+            // Host the same menu content without opening a popup on the user's desktop.
+            func menu() -> NSMenu {
+                let menu = NSHostingMenu(rootView: FolderDepthOptions(session: session))
+                menu.update()
+                return menu
+            }
+            let title = "下位フォルダも含める"
+            let all = menu()
+            let toggle = try #require(all.item(withTitle: title))
+            #expect(toggle.state == .on && !toggle.isEnabled)
+            let index = all.indexOfItem(withTitle: "1階層まで")
+            try #require(index >= 0)
+            all.performActionForItem(at: index)
+            let folded = try await waitForGrids(3)
+            #expect(folded.map { $0.files.count }.sorted() == [1, 2, 3])
+            func toggleMode(whileChecked checked: Bool) throws {
+                let options = menu()
+                let item = try #require(options.item(withTitle: title))
+                try #require(item.isEnabled && item.state == (checked ? .on : .off))
+                options.performActionForItem(at: options.index(of: item))
+            }
+            try toggleMode(whileChecked: true)
+            let shallow = try await waitForGrids(1)
+            #expect(shallow.count == 1 && shallow.first?.horizontal == true && shallow.first?.files.count == 3)
+            #expect(defaults.integer(forKey: "folderDepth") == 1)
+            #expect(defaults.object(forKey: "includeDeeperFolders") as? Bool == false)
+            try toggleMode(whileChecked: false)
+            let restored = try await waitForGrids(3)
+            #expect(restored.map { $0.files.count }.sorted() == [1, 2, 3])
+            #expect(defaults.bool(forKey: "includeDeeperFolders"))
+        }
     }
     try select(0)
     let combined = try await waitForGrids(1)
