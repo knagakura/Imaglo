@@ -18,12 +18,6 @@ public enum GalleryRowID: Hashable, Sendable {
     case chat(URL)
     case day(Date?)
     case folder(URL, media: FolderMedia, includesDescendants: Bool = false)
-    case tag(String, media: FolderMedia, source: MediaSource)
-
-    public var tagName: String? {
-        guard case .tag(let name, _, _) = self else { return nil }
-        return name
-    }
 }
 
 public struct ImageRow<ID: Hashable & Sendable>: Identifiable, Sendable {
@@ -38,7 +32,7 @@ public struct GalleryRows: Sendable {
     public fileprivate(set) var days: [GalleryRow] = []
     public fileprivate(set) var chats: [GalleryRow] = []
     public fileprivate(set) var folders: [GalleryRow] = []
-    public fileprivate(set) var folderTags: [String: GalleryRow] = [:]
+    public fileprivate(set) var folderTags: [String: Set<URL>] = [:]
     public fileprivate(set) var tagNames: [String] = []
 
     public init() {}
@@ -135,8 +129,7 @@ public actor Library {
             sorted.append(entry.url)
             modified[entry.url] = entry.modified
             for name in entry.tags {
-                let id = GalleryRowID.tag(name, media: media, source: source)
-                rows.folderTags[name, default: GalleryRow(id: id, images: [])].images.append(entry.url)
+                rows.folderTags[name, default: []].insert(entry.url)
             }
             if byFolder || groupChats {
                 let parent = entry.groupedUnder ?? entry.url.deletingLastPathComponent()

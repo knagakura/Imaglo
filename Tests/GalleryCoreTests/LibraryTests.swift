@@ -33,14 +33,14 @@ import GalleryCore
         #expect(rows.tagNames == ["Kyoto", "Kyoto2", "Night", "Travel", "Work"])
         let kyoto = try #require(rows.folderTags["Kyoto"])
         let expected = snapshot.files.filter { ["a.png", "b.gif", "c.mov"].contains($0.lastPathComponent) }
-        #expect(kyoto.images == expected && kyoto.images.count == 3)
-        #expect(rows.folderTags["Travel"]?.images.map(\.lastPathComponent).sorted() == ["a.png", "d.png"])
-        #expect(rows.folderTags["Night"]?.images.map(\.lastPathComponent) == ["a.png"])
+        #expect(kyoto == Set(expected) && kyoto.count == 3)
+        #expect(rows.folderTags["Travel"]?.map(\.lastPathComponent).sorted() == ["a.png", "d.png"])
+        #expect(rows.folderTags["Night"]?.map(\.lastPathComponent) == ["a.png"])
     }
     let limited = try await library.snapshot(from: .folder(root), media: .images, byFolder: true,
                                              maxFolderDepth: 2, includeDeeperFolders: false)
     #expect(limited.rows.tagNames == ["Kyoto", "Kyoto2", "Travel", "Work"])
-    #expect(limited.rows.folderTags["Kyoto"]?.images.map(\.lastPathComponent).sorted() == ["b.gif", "c.mov"])
+    #expect(limited.rows.folderTags["Kyoto"]?.map(\.lastPathComponent).sorted() == ["b.gif", "c.mov"])
     let nested = try await library.snapshot(from: .folder(root.appendingPathComponent("Travel", isDirectory: true)),
                                             media: .images, byFolder: true)
     #expect(nested.rows.tagNames == ["Kyoto", "Kyoto2", "Night"])

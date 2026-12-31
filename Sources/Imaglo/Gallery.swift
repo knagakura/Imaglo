@@ -64,11 +64,8 @@ struct GalleryBrowser: View {
     }
 
     private var atTop: Bool {
-        if showsRows && session.folderTag == nil { return viewport.atTop }
-        let position: ScrollOffset
-        if session.shuffle != nil { position = session.shufflePosition }
-        else if session.folderTag != nil { position = session.tagPosition }
-        else { position = session.gridPosition }
+        if showsRows { return viewport.atTop }
+        let position = session.shuffle == nil ? session.gridPosition : session.shufflePosition
         guard let scroll = position.grid?.enclosingScrollView else { return true }
         return scroll.contentView.bounds.minY <= 1 - scroll.contentInsets.top
     }
@@ -79,7 +76,7 @@ struct GalleryBrowser: View {
     }
 
     private func rowPull(_ phase: PullToRefresh.Phase, _ delta: CGFloat) {
-        guard showsRows, session.folderTag == nil, !session.load.loading else { return }
+        guard showsRows, !session.load.loading else { return }
         session.pull.receive(phase, dy: delta, atTop: viewport.atTop, refresh: refreshFromTop)
     }
 
@@ -162,11 +159,7 @@ struct GalleryBrowser: View {
                 } else {
                     ZStack {
                         if showsRows, let folder = session.folder {
-                            if let tag = session.folderTag {
-                                rowGrid(tag, in: folder).id(tag.id)
-                            } else {
-                                rowList(in: folder, mode: activeView, viewport: viewport).id(activeView)
-                            }
+                            rowList(in: folder, mode: activeView, viewport: viewport).id(activeView)
                         } else {
                             OrderedGrid(book: book, section: session.section, actions: actions,
                                         matches: session.matches, filtering: !session.searchText.isEmpty,
@@ -217,7 +210,7 @@ struct GalleryBrowser: View {
                 Divider()
                 Button("シャッフル", systemImage: "shuffle", action: session.draw)
                     .disabled(showsRows || session.searchPresented || !session.canShuffle)
-            }.help(activeView == .folders && session.folderTag == nil
+            }.help(activeView == .folders
                 ? "フォルダ: \(session.folderSort.rawValue) / フォルダ内: \(book.sort.rawValue)"
                 : "並び順: " + book.sort.rawValue)
             .disabled(session.shuffle != nil || session.load.initial)
@@ -234,13 +227,14 @@ struct GalleryBrowser: View {
 
     private func rowGrid(_ row: GalleryRow, in folder: URL) -> some View {
         let root = row.id.root(in: session.library, source: session.source, fallback: folder)
-        let tag = FolderTagControl(combined: session.source == .combined, select: session.selectFolderTag)
-        let position = row.id.tagName != nil ? session.tagPosition : (session.rowPositions[row.id] ?? ScrollOffset())
+        let tag = FolderTagControl(combined: session.source == .combined, selected: session.selectedFolderTags,
+                                   toggle: session.toggleFolderTag)
         return OrderedGrid(book: book, section: session.section, actions: actions,
                            matches: session.matches, filtering: !session.searchText.isEmpty,
                            scope: row.id.orderScope(in: folder, library: session.library),
                            files: row.images, size: size, square: square,
-                           row: (row.id, root), tag: tag, position: position,
+                           row: (row.id, root), tag: tag, rowMatches: session.rowMatches,
+                           position: session.rowPositions[row.id] ?? ScrollOffset(),
                            preview: showPreview, chatPull: rowPull, allowsPlayback: preview == nil,
                            snapshot: session.load.displayed)
             .buttonStyle(.borderless)
@@ -250,7 +244,7 @@ struct GalleryBrowser: View {
         @Bindable var position = viewport
         let visibleRows = session.visibleRows(for: mode)
         if visibleRows.isEmpty {
-            ContentUnavailableView(session.section.emptyMessage(filtered: session.matches != nil), systemImage: "photo")
+            ContentUnavailableView(session.section.emptyMessage(filtered: session.rowMatches != nil), systemImage: "photo")
                 .onAppear { position.atTop = true }
         } else {
             ScrollView {
@@ -262,7 +256,7 @@ struct GalleryBrowser: View {
                     }
                 }.scrollTargetLayout()
                 .modifier(RowPrefetch(rows: visibleRows, folder: folder, library: session.library,
-                                      book: book, size: size, marks: session.catalog.marks, matches: session.matches,
+                                      book: book, size: size, marks: session.catalog.marks, matches: session.rowMatches,
                                       snapshotID: preview == nil ? session.load.displayed?.id : nil))
                 .padding(.top, 4)
                 .onGeometryChange(for: Bool.self) { geometry in
@@ -297,7 +291,7 @@ struct GalleryRowHeader: View {
 
     private var unit: String {
         switch id {
-        case .folder(_, let media, _), .tag(_, let media, _):
+        case .folder(_, let media, _):
             return media == .videos ? "本" : media == .gifs ? "枚" : "件"
         case .day, .chat: return "枚"
         }
@@ -309,23 +303,12 @@ struct GalleryRowHeader: View {
             let components = url.pathComponents.dropFirst(folder.pathComponents.count)
             if let tag, !components.isEmpty {
                 FolderTagPath(components: Array(components), source: tag.combined ? folder.lastPathComponent : nil,
-                              select: tag.select)
+                              selected: tag.selected, toggle: tag.toggle)
             } else {
                 let name = Self.folderName(url, in: folder, includesDescendants: includesDescendants)
                 Label(name, systemImage: "folder").font(.headline).truncationMode(.middle)
                     .help(url.path).accessibilityAddTraits(.isHeader)
             }
-        case .tag(let name, _, _):
-            Button { tag?.select(nil) } label: {
-                Label {
-                    Text(verbatim: name).truncationMode(.middle)
-                } icon: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.accentColor)
-                }
-                .font(.headline).contentShape(Rectangle())
-            }
-            .accessibilityLabel("\(name)、絞り込みを解除")
-            .help("「\(name)」の絞り込みを解除")
         case .chat(let url):
             ChatRowTitle(title: url == folder ? "直下の画像" : url.lastPathComponent)
                 .buttonStyle(.plain)
@@ -363,8 +346,6 @@ extension GalleryRowID {
         case .folder(let url, let media, let includesDescendants):
             let kind = includesDescendants ? "tree" : "folder"
             return "downloads:\(kind):\(media.rawValue):" + url.path
-        case .tag(let name, let media, let source):
-            return "tag:\(media.rawValue):\(name)/" + (source.folderURL?.path ?? "combined")
         case .chat(let url): return "chat:" + url.path
         case .day(let day):
             let stamp = day.map { String(Int($0.timeIntervalSince1970)) } ?? "unknown"

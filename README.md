@@ -100,9 +100,9 @@ Every folder offers **All** (`一覧`), **By Date** (`日付別`), and **By Fold
 
 Choose **By Folder** to browse images, GIFs, and videos together across subfolders, even if the folder you opened contains no files of its own. With **All levels** (`全階層`, the default), each folder with media gets a row labeled by its relative path. Files directly in the open folder get their own row. The row with the newest item comes first.
 
-**Folder tags** come from each folder name below the open folder. For example, `Travel/Kyoto/Night/photo.jpg` has three tags: **Travel**, **Kyoto**, and **Night**. Click any name in a row heading or search **Tags** (`タグ`). Choosing **Kyoto** also brings in files from `Work/Kyoto`, but not `Kyoto2`. Each file appears once. Click × or choose **All folders** (`すべてのフォルダ`) to return to the rows.
+**Folder tags** filter the existing rows. Each folder name below the open folder is a tag. Choosing **Kyoto** keeps `Travel/Kyoto/Night` and `Work/Kyoto` in separate rows. Add **Travel** to keep only files whose paths contain both names. A tag matches a whole folder name, so **Kyoto** won’t match `Kyoto2`.
 
-Tags work across all scanned levels, even when rows are folded. Each tag has its own manual order for the current source and media tab. Switching tags doesn’t rescan the folder or write Finder tags.
+Click names in a heading or check them under **Tags** (`タグ`). Click again to remove one, or use × beside **Tags** to clear them all. Selected tags stay available even with no results. Tags work across all scanned levels, including folded rows, and combine with filename search. Each row keeps its own order and copies only its matching files. Changing tags doesn’t rescan the folder or write Finder tags.
 
 Use the depth menu next to **By Folder** (or **表示 → 階層** in compact windows) to choose a limit from 1 to 10. **Include deeper folders** (`下位フォルダも含める`) is on by default. At one level, `A/B/photo.jpg` appears in the row for `A`. Uncheck the option to skip deeper folders entirely. The zero-level option groups everything into one row per source (`ルートごと`) when checked, or shows only files at the root (`直下のみ`) when unchecked.
 

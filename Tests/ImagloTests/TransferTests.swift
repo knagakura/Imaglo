@@ -31,11 +31,11 @@ private struct PressCopyButton: PrimitiveButtonStyle {
     defer { board.releaseGlobally() }
     let transfer = ImageTransfer(board: board)
     let position = ScrollOffset()
-    func row(_ matches: Set<URL>?, press: Int) -> some View {
+    func row(_ matches: Set<URL>?, rowMatches: Set<URL>? = nil, press: Int) -> some View {
         OrderedGrid(book: book, section: .folder, actions: ImageActions(marks: marks, transfer: transfer),
                     matches: matches, filtering: matches != nil, scope: "test", files: files,
                     size: .small, square: true, row: (.folder(root, media: .images, includesDescendants: true), root),
-                    position: position, preview: { _ in }, allowsPlayback: false, snapshot: nil)
+                    rowMatches: rowMatches, position: position, preview: { _ in }, allowsPlayback: false, snapshot: nil)
             .buttonStyle(PressCopyButton(press: press))
     }
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 280, height: 240),
@@ -71,6 +71,16 @@ private struct PressCopyButton: PrimitiveButtonStyle {
         #expect(grid.selectedFiles == before)
         #expect(transfer.message == "\(expected.count)件のファイルをコピーしました")
     }
+    let tagged = files.filter { $0.deletingLastPathComponent() == child }
+    let visible = Array(tagged.reversed())
+    host.rootView = row(nil, rowMatches: Set(tagged), press: 3)
+    try await wait { position.displayedFiles == visible }
+    let previous = board.changeCount
+    host.rootView = row(nil, rowMatches: Set(tagged), press: 4)
+    try await wait { board.changeCount != previous }
+    #expect(board.pasteboardItems?.compactMap { $0.string(forType: .fileURL) } == visible.map(\.absoluteString))
+    host.rootView = row(nil, press: 4)
+    try await wait { position.displayedFiles == all }
     transfer.copy(files, asFiles: true)
     transfer.copy([files[0]], asFiles: true)
     try await wait { transfer.message != nil }

@@ -13,6 +13,7 @@ struct OrderedGrid: View {
     let square: Bool
     var row: (id: GalleryRowID, folder: URL)?
     var tag: FolderTagControl?
+    var rowMatches: Set<URL>?
     var showsFolderCopy = false
     let position: ScrollOffset
     let preview: (PreviewTarget) -> Void
@@ -22,8 +23,6 @@ struct OrderedGrid: View {
     @Environment(\.undoManager) private var undoManager
     @State private var order: ImageOrder?
     @State private var named: [URL] = []
-
-    private var horizontal: Bool { row != nil && row?.id.tagName == nil }
 
     private struct Load: Equatable {
         let urls: [URL]
@@ -39,16 +38,13 @@ struct OrderedGrid: View {
     }
 
     var body: some View {
-        let visible = section.visibleFiles(order.map(sorted) ?? files, marks: actions.marks, matching: matches)
+        let visible = section.visibleFiles(order.map(sorted) ?? files, marks: actions.marks, matching: rowMatches ?? matches)
         Group {
             if let row {
                 VStack(alignment: .leading) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         GalleryRowHeader(id: row.id, folder: row.folder, count: visible.count, tag: tag)
-                        switch row.id {
-                        case .folder, .tag: copyAllButton(visible)
-                        case .day, .chat: EmptyView()
-                        }
+                        if case .folder = row.id { copyAllButton(visible) }
                     }
                     content(visible)
                 }
@@ -72,8 +68,7 @@ struct OrderedGrid: View {
 
     @ViewBuilder private func copyAllButton(_ visible: [URL]) -> some View {
         if let transfer = actions.transfer {
-            let target = row?.id.tagName == nil ? "このフォルダ" : "このタグ"
-            let title = "\(target)の\(visible.count.formatted())件のファイルをすべてコピー"
+            let title = "このフォルダの\(visible.count.formatted())件のファイルをすべてコピー"
             Button(title, systemImage: "doc.on.doc") {
                 transfer.copy(visible, asFiles: true)
             }
@@ -91,7 +86,7 @@ struct OrderedGrid: View {
                                        systemImage: section.symbol)
             } else {
                 CollectionGrid(files: visible, size: size, square: square,
-                               horizontal: horizontal, position: position, preview: preview,
+                               horizontal: row != nil, position: position, preview: preview,
                                actions: actions, canReorder: !filtering && matches == nil,
                                chatPull: chatPull, allowsPlayback: allowsPlayback, snapshot: snapshot) { next in
                     book.move(next, in: order, undo: undoManager)
@@ -99,7 +94,7 @@ struct OrderedGrid: View {
             }
         } else {
             ProgressView()
-                .frame(height: horizontal ? CGFloat(size.rawValue) + 16 : nil)
+                .frame(height: row != nil ? CGFloat(size.rawValue) + 16 : nil)
         }
     }
 }

@@ -66,14 +66,19 @@ final class GallerySession {
         didSet {
             guard oldValue.displayed?.id != load.displayed?.id else { return }
             folderCache = nil
-            // Only an accepted snapshot can replace a tag's files or retire a missing folder.
-            if let name = folderTag?.id.tagName {
-                folderTag = load.displayed?.rows.folderTags[name]
+            // Reconcile against the accepted snapshot, not a pending or cancelled scan.
+            if !selectedFolderTags.isEmpty {
+                selectedFolderTags = selectedFolderTags.filter { load.displayed?.rows.folderTags[$0] != nil }
             }
+            updateRowMatches()
         }
     }
     private var mode: Mode = .browsing
-    private(set) var matches: Set<URL>?
+    private(set) var matches: Set<URL>? {
+        didSet { updateRowMatches() }
+    }
+    private(set) var selectedFolderTags: Set<String> = []
+    private(set) var rowMatches: Set<URL>?
 
     private(set) var gridPosition = ScrollOffset()
     private(set) var shufflePosition = ScrollOffset()
@@ -81,8 +86,6 @@ final class GallerySession {
     private(set) var dayViewport = RowViewport()
     private(set) var chatViewport = RowViewport()
     private(set) var folderViewport = RowViewport()
-    private(set) var folderTag: GalleryRow?
-    private(set) var tagPosition = ScrollOffset()
     private var folderViews: [String: FolderView] = [:]
     @ObservationIgnored private var folderCache: (sort: FolderSort, revision: Int, matches: Set<URL>?, rows: [GalleryRow])?
     var folderSort: FolderSort {
@@ -157,27 +160,58 @@ final class GallerySession {
         guard let rows = load.displayed?.rows else { return [] }
         guard catalog.marks.hasHidden || matches != nil else { return rows.tagNames }
         return rows.tagNames.filter { name in
-            guard let row = rows.folderTags[name] else { return false }
-            return hasVisibleFile(in: row)
+            selectedFolderTags.contains(name) || hasSelectableFiles(rows.folderTags[name])
         }
     }
 
-    private func hasVisibleFile(in row: GalleryRow) -> Bool {
+    private func hasSelectableFiles(_ files: Set<URL>?) -> Bool {
+        guard let files else { return false }
         let marks = catalog.marks
         let filter = matches
-        return row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
+        return files.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
     }
 
-    func selectFolderTag(_ name: String?) {
-        guard folderView == .folders, name != folderTag?.id.tagName else { return }
-        if let name {
-            guard let row = load.displayed?.rows.folderTags[name], hasVisibleFile(in: row) else { return }
-            folderTag = row
-        } else {
-            folderTag = nil
+    // Keep each folder's complete order. Only the visible items and prefetch targets are filtered.
+    private func updateRowMatches() {
+        guard !selectedFolderTags.isEmpty, let rows = load.displayed?.rows else {
+            rowMatches = matches
+            return
         }
+        var filters = selectedFolderTags.compactMap { rows.folderTags[$0] }
+        if let matches { filters.append(matches) }
+        filters.sort { $0.count < $1.count }
+        var result = filters.first ?? []
+        for filter in filters.dropFirst() {
+            if result.isEmpty { break }
+            result.formIntersection(filter)
+        }
+        rowMatches = result
+    }
+
+    func toggleFolderTag(_ name: String) {
+        guard folderView == .folders else { return }
+        if selectedFolderTags.contains(name) {
+            selectedFolderTags.remove(name)
+        } else {
+            guard hasSelectableFiles(load.displayed?.rows.folderTags[name]) else { return }
+            selectedFolderTags.insert(name)
+        }
+        didChangeTags()
+    }
+
+    func clearFolderTags() {
+        guard !selectedFolderTags.isEmpty else { return }
+        selectedFolderTags.removeAll()
+        didChangeTags()
+    }
+
+    private func didChangeTags() {
         pull.cancel()
-        tagPosition = ScrollOffset()
+        updateRowMatches()
+        let rows = visibleRows(for: .folders)
+        if let top = folderViewport.topRow, rows.contains(where: { $0.id == top }) { return }
+        folderViewport.topRow = rows.first?.id
+        folderViewport.atTop = true
     }
 
     func selectFolderDepth(_ depth: Int?) {
@@ -224,7 +258,7 @@ final class GallerySession {
     func visibleRows(for view: FolderView) -> [GalleryRow] {
         guard let groups = load.displayed?.rows else { return [] }
         let marks = catalog.marks
-        let filter = matches
+        let filter = view == .folders ? rowMatches : matches
         let rows: [GalleryRow]
         switch view {
         case .all: return []
@@ -239,7 +273,9 @@ final class GallerySession {
             return ordered
         }
         if !marks.hasHidden && filter == nil { return rows }
-        return rows.filter { hasVisibleFile(in: $0) }
+        return rows.filter { row in
+            row.images.contains { marks.flags[$0]?.contains(.hidden) != true && filter?.contains($0) != false }
+        }
     }
 
     func openFolder(_ url: URL) {

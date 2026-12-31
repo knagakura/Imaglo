@@ -18,7 +18,8 @@ private struct PressTagButtons: PrimitiveButtonStyle {
     _ = NSApplication.shared
     let options = ["Photos", "Travel"]
     var selections = Set<String?>()
-    let list = FolderTagList(options: options, selected: options[0]) { selections.insert($0) }
+    let list = FolderTagList(options: options, selected: ["Photos"],
+                             toggle: { selections.insert($0) }, clear: { selections.insert(nil) })
     let host = NSHostingView(rootView: list.buttonStyle(PressTagButtons()))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 312, height: 160),
                           styleMask: .borderless, backing: .buffered, defer: false)
@@ -37,23 +38,20 @@ private struct PressTagButtons: PrimitiveButtonStyle {
     _ = NSApplication.shared
     let root = URL.temporaryDirectory
     let path = root.appendingPathComponent("Travel/Kyoto/Night", isDirectory: true)
-    var selections = Set<String?>()
-    let control = FolderTagControl(combined: true) { selections.insert($0) }
-    let headers = VStack {
-        GalleryRowHeader(id: .folder(path, media: .images), folder: root, count: 1, tag: control)
-        GalleryRowHeader(id: .tag("Kyoto", media: .images, source: .combined), folder: root, count: 2, tag: control)
-    }
+    var selections: Set<String> = ["Kyoto"]
+    let control = FolderTagControl(combined: true, selected: selections) { selections.formSymmetricDifference([$0]) }
+    let headers = GalleryRowHeader(id: .folder(path, media: .images), folder: root, count: 1, tag: control)
     let host = NSHostingView(rootView: headers.buttonStyle(PressTagButtons()))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 100),
                           styleMask: .borderless, backing: .buffered, defer: false)
     window.contentView = host
     defer { window.contentView = nil }
     let deadline = ContinuousClock.now + .seconds(2)
-    while selections.count < 4 && ContinuousClock.now < deadline {
+    while selections != ["Travel", "Night"] && ContinuousClock.now < deadline {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(10))
     }
-    #expect(selections == [nil, "Travel", "Kyoto", "Night"])
+    #expect(selections == ["Travel", "Night"])
     #expect(!window.isVisible)
 }
 
@@ -161,6 +159,8 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
     window.contentView = host
     func grids(_ view: NSView) -> [CollectionGrid] {
         if let grid = view as? GalleryCollectionView, let source = grid.dataSource as? CollectionGrid.Source {
+            // LazyVStack can park removed rows as hidden AppKit views for reuse.
+            if grid.isHiddenOrHasHiddenAncestor { return [] }
             return [source.model]
         }
         return view.subviews.flatMap { grids($0) }
@@ -259,20 +259,22 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         let snapshot = session.load.displayed?.id
         #expect(session.availableFolderTags == ["A", "B", "More", "Photos"])
         let rowPosition = try #require(grouped.first { $0.files.first?.lastPathComponent == "b.png" }?.position)
-        session.selectFolderTag("Photos")
+        session.toggleFolderTag("Photos")
+        let photos = try await waitForGrids(2)
+        #expect(photos.count == 2 && photos.allSatisfy { $0.horizontal && $0.files.count == 1 })
+        #expect(photos.flatMap(\.files).map(\.lastPathComponent).sorted() == ["a.png", "b.png"])
+        try await checkSizes(photos)
+        session.toggleFolderTag("B")
         let focused = try await waitForGrids(1)
-        #expect(focused.count == 1 && focused.first?.horizontal == false)
-        #expect(focused.first?.files.map(\.lastPathComponent).sorted() == ["a.png", "b.png"])
-        #expect(focused.first?.position === session.tagPosition && session.tagPosition !== rowPosition)
+        #expect(focused.count == 1 && focused.first?.horizontal == true)
+        #expect(focused.first?.files.map(\.lastPathComponent) == ["b.png"])
+        #expect(focused.first?.position === rowPosition)
         #expect(focused.first?.square == square && focused.first?.size == .medium)
-        session.selectFolderTag("B")
-        let deadline = ContinuousClock.now + .seconds(3)
-        while session.tagPosition.displayedFiles == nil && ContinuousClock.now < deadline {
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(session.tagPosition.displayedFiles?.map(\.lastPathComponent).sorted() == ["b.png", "c.png"])
-        session.selectFolderTag(nil)
+        try await checkSizes(focused)
+        session.toggleFolderTag("Photos")
+        let siblings = try await waitForGrids(2)
+        #expect(siblings.flatMap(\.files).map(\.lastPathComponent).sorted() == ["b.png", "c.png"])
+        session.clearFolderTags()
         let original = try await waitForGrids(4)
         #expect(original.count == 4 && original.allSatisfy { $0.horizontal })
         #expect(original.contains { $0.position === rowPosition })
@@ -310,6 +312,15 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
                 #expect(counts == expected)
             }
             try await checkRowOrder(.name, [3, 1, 2])
+            try await checkRowOrder(.count, [3, 2, 1])
+            session.toggleFolderTag("Photos")
+            let filtered = try await waitForGrids(2)
+            #expect(filtered.allSatisfy { $0.horizontal && $0.canReorder })
+            #expect(filtered.flatMap(\.files).map(\.lastPathComponent).sorted() == ["a.png", "b.png"])
+            session.toggleFolderTag("B")
+            let intersection = try await waitForGrids(1)
+            #expect(intersection.first?.files.map(\.lastPathComponent) == ["b.png"])
+            session.clearFolderTags()
             try await checkRowOrder(.count, [3, 2, 1])
             func toggleMode(whileChecked checked: Bool) throws {
                 let options = menu()

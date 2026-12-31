@@ -2,19 +2,28 @@ import SwiftUI
 
 struct FolderTagControl {
     let combined: Bool
-    let select: (String?) -> Void
+    let selected: Set<String>
+    let toggle: (String) -> Void
 }
 
 struct FolderTagPath: View {
     let components: [String]
     let source: String?
-    let select: (String?) -> Void
+    let selected: Set<String>
+    let toggle: (String) -> Void
 
     private func button(_ name: String) -> some View {
-        Button { select(name) } label: {
-            Text(verbatim: name).padding(.vertical, 2).contentShape(Rectangle())
+        let active = selected.contains(name)
+        return Button { toggle(name) } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: name)
+                if active { Image(systemName: "xmark.circle.fill").font(.caption) }
+            }
+            .foregroundStyle(active ? Color.accentColor : .primary)
+            .padding(.vertical, 2).contentShape(Rectangle())
         }
-        .help("「\(name)」で絞り込む")
+        .help(active ? "「\(name)」の絞り込みを解除" : "「\(name)」で絞り込む")
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     var body: some View {
@@ -31,7 +40,10 @@ struct FolderTagPath: View {
             }
             .fixedSize()
             Menu {
-                ForEach(components.indices, id: \.self) { index in button(components[index]) }
+                ForEach(components.indices, id: \.self) { index in
+                    let name = components[index]
+                    Toggle(name, isOn: Binding(get: { selected.contains(name) }, set: { _ in toggle(name) }))
+                }
             } label: {
                 let path = ([source].compactMap { $0 } + components).joined(separator: " / ")
                 Label(path, systemImage: "tag").truncationMode(.middle).help(path)
@@ -48,54 +60,82 @@ struct FolderTagPicker: View {
     @State private var presented = false
 
     var body: some View {
-        let selected = session.folderTag != nil
-        Button {
-            presented.toggle()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: selected ? "tag.fill" : "tag")
-                    .foregroundStyle(selected ? Color.accentColor : .primary)
-                if !compact { Text("タグ") }
+        let selected = session.selectedFolderTags
+        let title = selected.isEmpty ? "タグ" : selected.sorted().joined(separator: " + ")
+        HStack(spacing: 4) {
+            Button {
+                presented.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: selected.isEmpty ? "tag" : "tag.fill")
+                        .foregroundStyle(selected.isEmpty ? Color.primary : .accentColor)
+                    if !compact {
+                        Text(verbatim: title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 110)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    if compact && !selected.isEmpty {
+                        Text("\(selected.count)").monospacedDigit()
+                    }
+                }
+            }
+            .accessibilityLabel("フォルダタグで絞り込む")
+            .accessibilityValue(Text(verbatim: selected.isEmpty ? "すべて" : title))
+            .help(selected.isEmpty ? "フォルダタグで絞り込む" : title)
+            .disabled(session.load.initial)
+            .popover(isPresented: $presented, arrowEdge: .bottom) {
+                FolderTagList(options: session.availableFolderTags, selected: session.selectedFolderTags,
+                              toggle: session.toggleFolderTag, clear: session.clearFolderTags)
+                    .buttonStyle(.plain)
+            }
+            if !selected.isEmpty {
+                Button("タグをすべて解除", systemImage: "xmark.circle.fill", action: session.clearFolderTags)
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help("タグをすべて解除")
             }
         }
         .fixedSize()
         .controlSize(compact ? .small : .regular)
-        .accessibilityLabel("フォルダタグで絞り込む")
-        .help("フォルダタグで絞り込む")
-        .disabled(session.load.initial)
-        .popover(isPresented: $presented, arrowEdge: .bottom) {
-            FolderTagList(options: session.availableFolderTags, selected: session.folderTag?.id.tagName) { name in
-                session.selectFolderTag(name)
-                presented = false
-            }
-            .buttonStyle(.plain)
-        }
     }
 }
 
 struct FolderTagList: View {
     let options: [String]
-    let selected: String?
-    let select: (String?) -> Void
+    let selected: Set<String>
+    let toggle: (String) -> Void
+    let clear: () -> Void
     @State private var query = ""
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let results = term.isEmpty ? options : options.filter { $0.localizedStandardContains(term) }
+        let results = options.filter { !selected.contains($0) && (term.isEmpty || $0.localizedStandardContains(term)) }
         VStack(spacing: 8) {
             TextField("タグ名で検索", text: $query)
                 .textFieldStyle(.roundedBorder)
-                .onSubmit { if let first = results.first { select(first) } }
-            FolderTagChoice(option: nil, selected: selected == nil) { select(nil) }
+                .onSubmit {
+                    if let first = results.first {
+                        toggle(first)
+                        query = ""
+                    }
+                }
+            HStack {
+                Text("選択したタグをすべて含む").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Button("すべて解除", action: clear).disabled(selected.isEmpty)
+            }
             Divider()
-            if results.isEmpty {
+            if results.isEmpty && selected.isEmpty {
                 Text("該当するタグがありません").foregroundStyle(.secondary)
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
+                        ForEach(selected.sorted(), id: \.self) { name in
+                            FolderTagChoice(name: name, selected: true) { toggle(name) }
+                                .help("「\(name)」の絞り込みを解除")
+                        }
+                        if !selected.isEmpty && !results.isEmpty { Divider() }
                         ForEach(results, id: \.self) { name in
-                            FolderTagChoice(option: name, selected: name == selected) { select(name) }
+                            FolderTagChoice(name: name, selected: false) { toggle(name) }
                                 .help(name)
                         }
                     }
@@ -108,7 +148,7 @@ struct FolderTagList: View {
 }
 
 private struct FolderTagChoice: View {
-    let option: String?
+    let name: String
     let selected: Bool
     let action: () -> Void
     @State private var hovered = false
@@ -119,13 +159,12 @@ private struct FolderTagChoice: View {
     }
 
     var body: some View {
-        let name = option ?? "すべてのフォルダ"
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: option == nil ? "square.grid.2x2" : "tag")
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
                 Text(verbatim: name).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if selected { Image(systemName: "checkmark") }
             }
             .padding(.horizontal, 6).frame(height: 28)
             .background(fill, in: RoundedRectangle(cornerRadius: 5))
