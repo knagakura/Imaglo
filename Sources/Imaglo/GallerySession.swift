@@ -17,20 +17,23 @@ enum FolderSort: String, CaseIterable {
     func ordered(_ rows: [GalleryRow], marks: MarkSnapshot, matches: Set<URL>?) -> [GalleryRow] {
         let filtered = marks.hasHidden || matches != nil
         if self == .newest && !filtered { return rows }
-        var entries: [(row: GalleryRow, count: Int, name: String, path: String)] = []
+        var entries: [(row: GalleryRow, count: Int, path: [String])] = []
         for row in rows {
             guard case .folder(let folder, _, _) = row.id else { continue }
             let count = filtered ? row.images.lazy.filter {
                 marks.flags[$0]?.contains(.hidden) != true && matches?.contains($0) != false
             }.count : row.images.count
             guard count > 0 else { continue }
-            entries.append((row, count, folder.lastPathComponent, folder.path))
+            entries.append((row, count, self == .newest ? [] : folder.pathComponents))
         }
         if self != .newest {
-            entries.sort {
-                if self == .count && $0.count != $1.count { return $0.count > $1.count }
-                let name = $0.name.localizedStandardCompare($1.name)
-                return name == .orderedSame ? $0.path < $1.path : name == .orderedAscending
+            entries.sort { lhs, rhs in
+                if self == .count && lhs.count != rhs.count { return lhs.count > rhs.count }
+                for (a, b) in zip(lhs.path, rhs.path) where a != b {
+                    let order = a.localizedStandardCompare(b)
+                    return order == .orderedSame ? a < b : order == .orderedAscending
+                }
+                return lhs.path.count < rhs.path.count
             }
         }
         return entries.map(\.row)

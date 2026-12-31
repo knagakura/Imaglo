@@ -95,7 +95,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
         try FileManager.default.setAttributes([.creationDate: midnight.addingTimeInterval(Double(delta))],
                                               ofItemAtPath: file.path)
     }
-    let nested = kind == .generated ? ["chat-0/Photos/a.png"] : ["A/Photos/a.png", "A/More/c.png", "B/Photos/b.png"]
+    let nested = kind == .generated ? ["chat-0/Photos/a.png"] : ["A/Photos/a.png", "B/More/c.png", "B/Photos/b.png"]
     for name in nested {
         let url = folder.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -239,7 +239,7 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
                 }
                 #expect(counts == expected)
             }
-            try await checkRowOrder(.name, [2, 1, 3])
+            try await checkRowOrder(.name, [3, 1, 2])
             try await checkRowOrder(.count, [3, 2, 1])
             func toggleMode(whileChecked checked: Bool) throws {
                 let options = menu()
@@ -267,10 +267,10 @@ func folderGalleriesSwitchBetweenAllDaysAndSupportedChats(_ kind: TestFolder, sq
     if kind == .downloads { #expect(defaults.string(forKey: "downloadsView") == "一覧") }
     else { #expect(defaults.object(forKey: "downloadsView") == nil) }
     if kind == .ordinary {
-        session.openFolder(folder.appendingPathComponent("A", isDirectory: true))
+        session.openFolder(folder.appendingPathComponent("B", isDirectory: true))
         let automatic = try await waitForGrids(2)
         #expect(automatic.count == 2 && automatic.allSatisfy { $0.horizontal })
-        #expect(Set(automatic.flatMap(\.files).map(\.lastPathComponent)) == ["a.png", "c.png"])
+        #expect(Set(automatic.flatMap(\.files).map(\.lastPathComponent)) == ["b.png", "c.png"])
         #expect(picker(host)?.selectedSegment == 2)
         #expect(!window.isVisible)
     }

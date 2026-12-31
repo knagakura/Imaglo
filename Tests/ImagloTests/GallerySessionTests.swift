@@ -259,6 +259,27 @@ private func withSession(_ test: (GallerySession, MarkStore) async throws -> Voi
     }
 }
 
+@Test @MainActor func folderOrderComparesPathsOneComponentAtATime() async throws {
+    try await withSession { session, _ in
+        let root = session.library.downloadsRoot.appendingPathComponent("Root", isDirectory: true)
+        let paths = ["Album2", "Album2/Scene2", "Album2/Scene2/Z", "Album2/Scene10",
+                     "Album10/Scene1", "Album10/Scene2"]
+        let expected = [root] + paths.map { root.appendingPathComponent($0, isDirectory: true) }
+        for folder in expected.reversed() {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data().write(to: folder.appendingPathComponent("photo.jpg"))
+        }
+        let snapshot = try await session.library.snapshot(from: .folder(root), media: .images, byFolder: true)
+        let rows = snapshot.rows.folders
+        for sort in [FolderSort.name, .count] {
+            for input in [rows, Array(rows.reversed())] {
+                let ordered = sort.ordered(input, marks: .empty, matches: nil)
+                #expect(ordered.map(\.id) == expected.map { GalleryRowID.folder($0, media: .images) })
+            }
+        }
+    }
+}
+
 @Test @MainActor func folderSortMenuOrdersVisibleRowsWithoutReorderingFiles() async throws {
     _ = NSApplication.shared
     try await withSession { original, store in

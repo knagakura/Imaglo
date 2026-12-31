@@ -130,7 +130,7 @@ Right-click an image or a selection to add a star, mark it as uploaded, or hide 
 
 Use the **sort menu** to switch between manual order, newest first, and natural filename order. Looking at another sort leaves your manual arrangement intact. Dragging in that view makes the new sequence your manual order. Undo restores the previous order and sort.
 
-In **By Folder**, the same menu has separate sections for folders and their contents. Sort rows by newest item (default), folder name, or visible item count (largest first). Counts reflect search and hidden items. Ties use natural folder name order, so Album 2 comes before Album 10. Imaglo remembers the folder sort across launches.
+In **By Folder**, the same menu has separate sections for folders and their contents. Sort rows by newest item (default), folder name, or visible item count (largest first). Folder name order compares paths one level at a time, with parents first: `A`, `A/Album 2`, `A/Album 10`, `B/Album 1`. Counts reflect search and hidden items. Equal counts use the same path order. Imaglo remembers the folder sort across launches.
 
 **Shuffle** (`シャッフル`) draws a temporary sequence. Draw again, go back to your previous view, or right-click a discovery and choose **元の一覧で表示** to select it in the original gallery. Search and shuffle results support dragging files out, but not reordering them.
 
